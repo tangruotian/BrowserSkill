@@ -170,6 +170,8 @@ fn execute(args: WebMcpArgs) -> anyhow::Result<Value> {
         await_promise: Some(true),
         return_by_value: Some(true),
         timeout_ms: Some(target.timeout + 2000),
+        // WebMCP 发现与调用必须经过观察回执校验，绝不使用 unverified 绕过页面证据。
+        unverified: None,
     };
     let result = business_rpc::call::<_, EvaluateResult>(
         info.sock_path,

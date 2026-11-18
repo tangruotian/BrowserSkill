@@ -5,7 +5,12 @@ import { scrollNodeIntoView } from "@/tools/element-geometry";
 import { resolveActionTarget } from "@/tools/interaction";
 import { captureVomObservation, handleSnapshot } from "@/tools/observation";
 import type { CdpRunner } from "@/tools/shared";
-import { checkActionTarget, checkExpectations } from "./action-checks";
+import {
+  ActionCheckError,
+  actionError,
+  checkActionTarget,
+  checkExpectations,
+} from "./action-checks";
 import { CooperationController, type CooperationDeps } from "./controller";
 import type { FrameState } from "./types";
 
@@ -59,7 +64,9 @@ async function fixture(policy: "strict" | "target" = "target") {
   const controller = new CooperationController({
     sessions,
     readFrames,
-    resumeFrames: async () => {},
+    resumeFrames: async () => {
+      frame = { ...frame, editing: false, revision: frame.revision + 1 };
+    },
     changed: () => {},
     now: () => now,
   });
@@ -396,6 +403,100 @@ describe.each(["strict", "target"] as const)("completed action receipts (%s)", (
     expect(await f.run()).toHaveProperty("code");
     expect(f.send).toHaveBeenCalledOnce();
   });
+
+  it("preserves set_file_input_failed when upload cleanup detaches the debugger", async () => {
+    const f = await fixture(policy);
+    f.cdp.detach = vi.fn(async (tabId: number) => {
+      // Production background.ts wires ChromiumCdp.onDocumentChanged to
+      // invalidateTabRefs + cooperation.invalidate on every debugger detach.
+      f.session.refStore.invalidateTab(tabId);
+      f.controller.invalidate(tabId);
+    });
+    const refusal = {
+      code: "cdp_failed" as const,
+      message: "DOM.setFileInputFiles failed: -32000 Not allowed",
+      data: {
+        reason: "set_file_input_failed",
+        phase: "set_files",
+        effect_state: "unknown" as const,
+        recovery:
+          "Inspect the page before retrying; the file input may or may not have been updated.",
+      },
+    };
+
+    const result = await f.run({ ref: "e1" }, "tool.upload", async (runner) => {
+      await runner.send(7, "Page.setInterceptFileChooserDialog", { enabled: true });
+      await runner.send(7, "DOM.setFileInputFiles", {
+        backendNodeId: 4,
+        files: ["/stage/tiny.txt"],
+      });
+      await runner.detach?.(7);
+      return refusal;
+    });
+
+    expect(result).toEqual(refusal);
+    expect(f.cdp.detach).toHaveBeenCalledExactlyOnceWith(7, undefined);
+    expect(f.controller.view(7)).toMatchObject({ mode: "syncing" });
+    expect(await f.run()).toMatchObject({
+      code: "permission_denied",
+      data: {
+        reason: policy === "target" ? "control_context_invalid" : "cooperation_sync_required",
+        effect_state: "none",
+      },
+    });
+    const next = await f.sync();
+    expect(next.context_id).not.toBe(f.first.context_id);
+  });
+
+  it("preserves file_drop_failed with effect_state none when drag_enter is rejected", async () => {
+    const f = await fixture(policy);
+    const refusal = {
+      code: "cdp_failed" as const,
+      message: "Input.dispatchDragEvent failed: -32000 Not allowed",
+      data: {
+        reason: "file_drop_failed",
+        phase: "drag_enter",
+        effect_state: "none" as const,
+        recovery:
+          "Retry the drop when the target is ready, or upload through a file input instead.",
+      },
+    };
+
+    const result = await f.run({ ref: "e1", mode: "drop" }, "tool.upload", async (runner) => {
+      await runner.send(7, "Runtime.callFunctionOn", {
+        objectId: "drop-target",
+        functionDeclaration: "function() { return true; }",
+      });
+      return refusal;
+    });
+
+    expect(result).toEqual(refusal);
+    if (policy === "target") expect(await f.run()).toEqual({});
+  });
+
+  it("preserves an upload refusal when the post-action collector is unavailable", async () => {
+    const f = await fixture(policy);
+    const refusal = {
+      code: "invalid_params" as const,
+      message: "Target did not open a file chooser and is not an <input type=file>",
+      data: {
+        reason: "upload_target_not_file_input",
+        phase: "open_chooser",
+        effect_state: "none" as const,
+        recovery: "Choose the <input type=file> or the control that opens the file chooser.",
+      },
+    };
+
+    const result = await f.run({ ref: "e1" }, "tool.upload", async (runner) => {
+      await runner.send(7, "Page.setInterceptFileChooserDialog", { enabled: true });
+      f.readFrames.mockRejectedValueOnce(new Error("frame is loading"));
+      return refusal;
+    });
+
+    expect(result).toEqual(refusal);
+    expect(f.controller.view(7)).toMatchObject({ mode: "unavailable" });
+    expect(await f.run()).toMatchObject({ code: "permission_denied" });
+  });
 });
 
 describe("negotiated target control", () => {
@@ -509,6 +610,31 @@ describe("negotiated target control", () => {
     expect(await f.run({ context_id: next.context_id })).toEqual({});
   });
 
+  it.each([
+    "held",
+    "editing",
+  ] as const)("reports control_context_invalid and auto-resumes %s on the next sync after an idle gap", async (mode) => {
+    const f = await fixture();
+    if (mode === "held") {
+      await f.controller.control(7, f.controller.view(7)!.revision, "hold");
+    } else {
+      f.change({ human: 1, editing: true, lastInput: 10_000 });
+    }
+    f.advance();
+    expect(await f.run()).toMatchObject({
+      data: { reason: "control_context_invalid", phase: "control", effect_state: "none" },
+    });
+    expect(f.send).not.toHaveBeenCalled();
+    const next = await f.sync();
+    expect(next).toMatchObject({
+      context_id: expect.any(String),
+      state: { mode: "ready" },
+    });
+    expect(next.context_id).not.toBe(f.first.context_id);
+    expect(await f.run({ context_id: next.context_id })).toEqual({});
+    expect(f.send).toHaveBeenCalledOnce();
+  });
+
   it("fences input if the user takes control during target checking", async () => {
     const f = await fixture();
     vi.mocked(checkActionTarget).mockImplementationOnce(async () => {
@@ -554,20 +680,18 @@ describe("negotiated target control", () => {
     expect(await f.run()).toEqual({});
   });
 
-  it("validates again immediately before input and never replays an action", async () => {
+  it("validates once at entry and never replays an action", async () => {
     const f = await fixture();
-    vi.mocked(checkExpectations)
-      .mockResolvedValueOnce(undefined)
-      .mockResolvedValueOnce({
-        code: "permission_denied",
-        message: "Recipient changed during preparation",
-        data: { reason: "precondition_failed", effect_state: "none" },
-      });
+    vi.mocked(checkExpectations).mockResolvedValueOnce({
+      code: "permission_denied",
+      message: "Recipient changed before dispatch",
+      data: { reason: "precondition_failed", effect_state: "none" },
+    });
     expect(await f.run()).toMatchObject({
       data: { reason: "precondition_failed", effect_state: "none" },
     });
     expect(f.send).not.toHaveBeenCalled();
-    expect(checkExpectations).toHaveBeenCalledTimes(2);
+    expect(checkExpectations).toHaveBeenCalledTimes(1);
   });
 
   it("requires explicit immutable observations for scripts and consumes only that observation", async () => {
@@ -712,7 +836,7 @@ describe("negotiated target control", () => {
     "tool.blur",
     "tool.hover",
     "tool.scroll_to",
-  ])("checks conditions at the primary effect of %s", async (method) => {
+  ])("checks conditions at entry before %s", async (method) => {
     const f = await fixture();
     const effects: Record<string, string> = {
       "tool.focus": "DOM.focus",
@@ -720,13 +844,11 @@ describe("negotiated target control", () => {
       "tool.hover": "Input.dispatchMouseEvent",
       "tool.scroll_to": "DOM.scrollIntoViewIfNeeded",
     };
-    vi.mocked(checkExpectations)
-      .mockResolvedValueOnce(undefined)
-      .mockResolvedValueOnce({
-        code: "permission_denied",
-        message: "Changed during preparation",
-        data: { reason: "precondition_failed", effect_state: "none" },
-      });
+    vi.mocked(checkExpectations).mockResolvedValueOnce({
+      code: "permission_denied",
+      message: "Changed before primary effect",
+      data: { reason: "precondition_failed", effect_state: "none" },
+    });
     expect(
       await f.run({ ref: "e1" }, method, (runner) => runner.send(7, effects[method], {})),
     ).toMatchObject({ data: { reason: "precondition_failed", effect_state: "none" } });
@@ -752,25 +874,12 @@ describe("negotiated target control", () => {
     expect(f.send).toHaveBeenCalledTimes(1);
   });
 
-  it("requires reconciliation when a condition fails after a preparation effect", async () => {
+  it("requires reconciliation when human intervention arrives after a preparation effect", async () => {
     const f = await fixture();
-    vi.mocked(checkExpectations)
-      .mockResolvedValueOnce(undefined)
-      .mockResolvedValueOnce(undefined)
-      .mockResolvedValueOnce({
-        code: "permission_denied",
-        message: "Recipient changed after scrolling",
-        data: {
-          reason: "precondition_failed",
-          effect_state: "none",
-          expected: "Alice",
-          actual: "Bob",
-          recovery: "A new control context is not required.",
-        },
-      });
     expect(
       await f.run({}, "tool.click", async (runner) => {
         await runner.send(7, "DOM.scrollIntoViewIfNeeded", { backendNodeId: 4 });
+        f.change({ human: 1, lastInput: 10_000 });
         return runner.send(7, "Input.dispatchMouseEvent", {
           type: "mousePressed",
           button: "left",
@@ -780,18 +889,19 @@ describe("negotiated target control", () => {
       }),
     ).toMatchObject({
       data: {
-        reason: "precondition_failed",
+        reason: "human_intervention",
         effect_state: "unknown",
-        expected: "Alice",
-        actual: "Bob",
+        press_sent: false,
         recovery: expect.stringContaining("synchronize"),
       },
     });
     expect(f.send).toHaveBeenCalledExactlyOnceWith(7, "DOM.scrollIntoViewIfNeeded", {
       backendNodeId: 4,
     });
-    expect(await f.run()).toMatchObject({ data: { reason: "control_context_invalid" } });
+    expect(await f.run()).toMatchObject({ data: { reason: "human_intervention" } });
     expect(f.send).toHaveBeenCalledTimes(1);
+    f.advance();
+    expect(await f.run()).toMatchObject({ data: { reason: "control_context_invalid" } });
     const next = await f.sync();
     expect(next.context_id).not.toBe(f.first.context_id);
     expect(await f.run({ context_id: next.context_id })).toEqual({});
@@ -811,19 +921,15 @@ describe("negotiated target control", () => {
     expect(f.readFrames).toHaveBeenCalledTimes(2);
   });
 
-  it("keeps a failed precondition latched through the real scroll fallback", async () => {
+  it("blocks entry preconditions before running any scroll fallback", async () => {
     const f = await fixture();
     f.send.mockResolvedValue({ object: { objectId: "button" } });
-    vi.mocked(checkExpectations)
-      .mockResolvedValueOnce(undefined)
-      .mockResolvedValueOnce({
-        code: "permission_denied",
-        message: "Changed price",
-        data: { reason: "precondition_failed", phase: "precondition", effect_state: "none" },
-      });
+    vi.mocked(checkExpectations).mockResolvedValueOnce({
+      code: "permission_denied",
+      message: "Changed price",
+      data: { reason: "precondition_failed", phase: "precondition", effect_state: "none" },
+    });
     const result = await f.run({}, "tool.click", async (runner) => {
-      // The fallback catches its own error too. Even a handler that continues
-      // after it must not dispatch input after any failed business check.
       await scrollNodeIntoView(runner, 7, 4);
       return runner.send(7, "Input.dispatchMouseEvent", {
         type: "mousePressed",
@@ -833,8 +939,8 @@ describe("negotiated target control", () => {
     expect(result).toMatchObject({
       data: { reason: "precondition_failed", phase: "precondition", effect_state: "none" },
     });
-    expect(checkExpectations).toHaveBeenCalledTimes(2);
-    expect(f.send).toHaveBeenCalledExactlyOnceWith(7, "DOM.resolveNode", { backendNodeId: 4 });
+    expect(checkExpectations).toHaveBeenCalledTimes(1);
+    expect(f.send).not.toHaveBeenCalled();
   });
 
   it("reports invalidated control instead of the previous readiness failure", async () => {
@@ -914,7 +1020,7 @@ describe("negotiated target control", () => {
         data: { reason: "target_disabled", effect_state: "none" },
       });
     expect(await f.run({ timeout_ms: 1_000 })).toEqual({});
-    expect(checkActionTarget).toHaveBeenCalledTimes(5);
+    expect(checkActionTarget).toHaveBeenCalledTimes(4);
     expect(f.readFrames).toHaveBeenCalledTimes(2);
     expect(handleSnapshot).not.toHaveBeenCalled();
     expect(f.send).toHaveBeenCalledTimes(1);
@@ -1061,5 +1167,387 @@ describe("negotiated target control", () => {
       data: { reason: "human_intervention", effect_state: "none" },
     });
     expect(f.send).not.toHaveBeenCalled();
+  });
+});
+
+describe("whether a click was pressed", () => {
+  const covered = () =>
+    new ActionCheckError(
+      actionError("target_covered", "covered", "target", "Synchronize before clicking."),
+    );
+
+  it("says so when a click failed after only preparing to press", async () => {
+    const f = await fixture();
+    const result = await f.run({}, "tool.click", async (runner) => {
+      await runner.send(7, "DOM.scrollIntoViewIfNeeded", { backendNodeId: 4 });
+      await runner.send(7, "Input.dispatchMouseEvent", { type: "mouseMoved", x: 10, y: 20 });
+      throw covered();
+    });
+    expect(result).toMatchObject({
+      data: { reason: "target_covered", effect_state: "unknown", press_sent: false },
+    });
+  });
+
+  it("makes no such claim once the press was sent", async () => {
+    const f = await fixture();
+    const result = (await f.run({}, "tool.click", async (runner) => {
+      await runner.send(7, "DOM.scrollIntoViewIfNeeded", { backendNodeId: 4 });
+      await runner.send(7, "Input.dispatchMouseEvent", {
+        type: "mousePressed",
+        button: "left",
+        x: 10,
+        y: 20,
+      });
+      throw covered();
+    })) as { data: Record<string, unknown> };
+    expect(result.data.effect_state).toBe("unknown");
+    expect(result.data).not.toHaveProperty("press_sent");
+  });
+
+  it("makes no such claim for an action whose effect is not a press", async () => {
+    const f = await fixture();
+    const result = (await f.run({ ref: "e1" }, "tool.fill", async (runner) => {
+      await runner.send(7, "DOM.scrollIntoViewIfNeeded", { backendNodeId: 4 });
+      throw covered();
+    })) as { data: Record<string, unknown> };
+    expect(result.data.effect_state).toBe("unknown");
+    expect(result.data).not.toHaveProperty("press_sent");
+  });
+});
+
+it("passive DOM reads do not revive contexts retained only as strict baselines", async () => {
+  const f = await fixture();
+  const invoke = vi.fn(async () => ({ scope: "current_dom" }));
+  f.controller.invalidate(7);
+  expect(await f.run({}, "tool.read", invoke)).toMatchObject({
+    data: { reason: "control_context_invalid", effect_state: "none" },
+  });
+  expect(invoke).not.toHaveBeenCalled();
+  expect(await f.run({ context_id: undefined }, "tool.read", invoke)).toEqual({
+    scope: "current_dom",
+  });
+  expect(invoke).toHaveBeenCalledOnce();
+});
+
+describe("pre-write validation failures", () => {
+  it("keep the control context when select rejects an option after focusing", async () => {
+    const f = await fixture();
+    const result = await f.run({ ref: "e1", values: ["zz"] }, "tool.select", async (runner) => {
+      await runner.send(7, "DOM.scrollIntoViewIfNeeded", { backendNodeId: 4 });
+      await runner.send(7, "DOM.focus", { backendNodeId: 4 });
+      return {
+        code: "invalid_params",
+        message: "option value zz not found in <select>",
+        data: { reason: "option_not_found", effect_state: "none", phase: "precondition" },
+      };
+    });
+    expect(result).toMatchObject({
+      code: "invalid_params",
+      data: { reason: "option_not_found", effect_state: "none", phase: "precondition" },
+    });
+    expect((result as { data: Record<string, unknown> }).data).not.toHaveProperty("press_sent");
+    // The same decision remains usable for the corrected value.
+    expect(
+      await f.run({ ref: "e1", values: ["us"] }, "tool.select", async () => ({ tab_id: 7 })),
+    ).toEqual({ tab_id: 7 });
+  });
+});
+
+describe("targeted optimistic fast-path", () => {
+  it("skips cross-frame readFrames broadcasts and target resampling on internal CDP steps", async () => {
+    const f = await fixture("target");
+    f.readFrames.mockClear();
+    vi.mocked(checkActionTarget).mockClear();
+    vi.mocked(checkExpectations).mockClear();
+
+    const result = await f.run({ ref: "e1" }, "tool.fill", async (runner) => {
+      await runner.send(7, "DOM.resolveNode", { backendNodeId: 4 });
+      await runner.send(7, "Runtime.callFunctionOn", {
+        objectId: "obj-1",
+        functionDeclaration: "function() { this.focus(); return true; }",
+      });
+      await runner.send(7, "DOM.focus", { backendNodeId: 4 });
+      await runner.beginDomMutation?.();
+      await runner.send(7, "Input.insertText", { text: "hello" });
+      await runner.send(7, "Runtime.callFunctionOn", {
+        objectId: "obj-1",
+        functionDeclaration: "function() { return this.value; }",
+      });
+      return { tab_id: 7, value_length: 5 };
+    });
+
+    expect(result).toEqual({ tab_id: 7, value_length: 5 });
+    // Entry preflight runs checkActionTarget & checkExpectations once.
+    expect(checkActionTarget).toHaveBeenCalledTimes(1);
+    expect(checkExpectations).toHaveBeenCalledTimes(1);
+    // readFrames is called at entry refresh (undefined), once to arm beforeinput (not twice),
+    // plus non-blocking clear cleanup for beforeinput.
+    const armCalls = f.readFrames.mock.calls.filter(
+      ([, input]) => input !== undefined && input.type !== "clear",
+    );
+    const pollCalls = f.readFrames.mock.calls.filter(([, input]) => input === undefined);
+    expect(pollCalls).toHaveLength(1);
+    expect(armCalls).toHaveLength(1);
+    expect(armCalls[0]?.[1]).toMatchObject({ type: "beforeinput", text: "hello" });
+  });
+
+  it("immediately aborts internal targeted steps when push-based receive() reports human input", async () => {
+    const f = await fixture("target");
+    const result = await f.run({ ref: "e1" }, "tool.fill", async (runner) => {
+      await runner.send(7, "DOM.focus", { backendNodeId: 4 });
+      // Human intervenes via content-script push while internal scripts are running.
+      f.change({ human: 1, editing: true, lastInput: 10_000 }, true);
+      await runner.send(7, "Runtime.callFunctionOn", {
+        objectId: "obj-1",
+        functionDeclaration: "function() { this.value = ''; }",
+      });
+      await runner.send(7, "Input.insertText", { text: "never-sent" });
+      return { tab_id: 7, value_length: 10 };
+    });
+
+    expect(result).toMatchObject({
+      code: "permission_denied",
+      data: { reason: "human_intervention", effect_state: "unknown" },
+    });
+    expect(f.send).toHaveBeenCalledExactlyOnceWith(7, "DOM.focus", { backendNodeId: 4 });
+    f.advance();
+    expect(await f.run()).toMatchObject({ data: { reason: "control_context_invalid" } });
+  });
+});
+
+describe("text deltas under target control", () => {
+  const VOM = [
+    "L1 page",
+    '  banner "Board Version: rev-0"',
+    '    StaticText "Board"',
+    '    StaticText "Version: rev-0"',
+    '  @e1 button "Continue"',
+  ].join("\n");
+  const logged = (sequence: number, previous_value: string, value: string) => ({
+    sequence,
+    id: "9",
+    label: "span#cell",
+    previous_value,
+    value,
+  });
+  const snapshots = vi.mocked(handleSnapshot);
+  let original: ReturnType<typeof snapshots.getMockImplementation>;
+  beforeEach(() => {
+    original = snapshots.getMockImplementation();
+    snapshots.mockImplementation(async () => ({
+      text: VOM,
+      ref_count: 1,
+      tab_id: 7,
+      truncated: false,
+    }));
+  });
+  afterEach(() => {
+    snapshots.mockImplementation(original!);
+  });
+  /** A page whose collector vouches for focus styles, observed once in full. */
+  async function observed() {
+    const f = await fixture();
+    f.change({ focus: "1", focusIsDocument: true, focusNeutral: true, textual: 0, texts: [] });
+    // A collector that never vouched for focus styles cannot have its focus move patched.
+    const full = await f.sync();
+    expect(full).toMatchObject({ kind: "baseline", baseline_reason: "focus_changed" });
+    return { f, full, captures: snapshots.mock.calls.length };
+  }
+
+  it("answers baseline, unchanged, delta, delta, unchanged with one capture", async () => {
+    const { f, full, captures } = await observed();
+    expect(f.first).toMatchObject({ kind: "baseline", baseline_reason: "no_previous_observation" });
+    const same = await f.sync();
+    expect(same).toMatchObject({ kind: "unchanged", previous_observation_id: full.observation_id });
+
+    // The agent's click: pointer events, focus on the button, one text replaced.
+    f.change({
+      revision: 9,
+      structure: 1,
+      textual: 1,
+      texts: [logged(1, "Version: rev-0", "Version: rev-1")],
+      focus: "5",
+      focusIsDocument: false,
+    });
+    const first = await f.sync();
+    expect(first).toMatchObject({
+      kind: "delta",
+      context_id: full.context_id,
+      previous_context_id: full.context_id,
+      previous_observation_id: same.observation_id,
+      observation_patch: {
+        lines: [
+          {
+            line: 2,
+            previous: '  banner "Board Version: rev-0"',
+            text: '  banner "Board Version: rev-1"',
+          },
+          {
+            line: 4,
+            previous: '    StaticText "Version: rev-0"',
+            text: '    StaticText "Version: rev-1"',
+          },
+        ],
+      },
+      changes: [
+        {
+          frame_id: 0,
+          kind: "text",
+          label: "span#cell",
+          previous_value: "Version: rev-0",
+          value: "Version: rev-1",
+          lines: [2, 4],
+        },
+      ],
+    });
+    expect(first).not.toHaveProperty("observation");
+    expect(first).not.toHaveProperty("baseline_reason");
+
+    f.change({
+      structure: 2,
+      textual: 2,
+      texts: [
+        logged(1, "Version: rev-0", "Version: rev-1"),
+        logged(2, "Version: rev-1", "Version: rev-2"),
+      ],
+    });
+    const second = await f.sync();
+    expect(second).toMatchObject({
+      kind: "delta",
+      previous_observation_id: first.observation_id,
+      observation_patch: {
+        lines: [
+          { line: 2, previous: '  banner "Board Version: rev-1"' },
+          { line: 4, text: '    StaticText "Version: rev-2"' },
+        ],
+      },
+    });
+    expect(await f.sync()).toMatchObject({
+      kind: "unchanged",
+      changes: [],
+      previous_observation_id: second.observation_id,
+    });
+    expect(snapshots).toHaveBeenCalledTimes(captures);
+  });
+
+  it.each<[string, Partial<FrameState>]>([
+    // A node was added or removed, or an attribute the page can show changed.
+    ["structure_changed", { structure: 1 }],
+    ["structure_changed", { structure: 2, textual: 1, texts: [logged(1, "Board", "Panel")] }],
+    ["human_activity", { human: 1 }],
+    ["focus_changed", { focus: "5", focusIsDocument: false, focusNeutral: false }],
+    // The bounded log dropped replacements this agent never received.
+    ["text_log_gap", { structure: 3, textual: 3, textFloor: 2, texts: [logged(3, "a", "b")] }],
+    // Hidden, or beyond where the observation was cut.
+    [
+      "text_outside_observation",
+      { structure: 1, textual: 1, texts: [logged(1, "Hidden: 1", "Hidden: 2")] },
+    ],
+    // The text names a control, whose ref keeps that name.
+    ["text_ambiguous", { structure: 1, textual: 1, texts: [logged(1, "Continue", "Next")] }],
+  ])("captures afresh and says %s", async (reason, patch) => {
+    const { f, captures } = await observed();
+    f.change(patch);
+    const reply = await f.sync();
+    expect(reply).toMatchObject({
+      kind: "baseline",
+      baseline_reason: reason,
+      observation: { text: VOM },
+    });
+    expect(reply).not.toHaveProperty("observation_patch");
+    expect(snapshots).toHaveBeenCalledTimes(captures + 1);
+  });
+
+  it("captures afresh when the document, the refs or the token budget were replaced", async () => {
+    const text = [logged(1, "Version: rev-0", "Version: rev-1")];
+    const { f } = await observed();
+    f.change({ structure: 1, textual: 1, texts: text });
+    f.session.refStore.clear();
+    expect(await f.sync()).toMatchObject({ kind: "baseline", baseline_reason: "refs_replaced" });
+    f.change({ structure: 2, textual: 2, texts: text });
+    expect(
+      await f.controller.command(
+        { session_id: "s", tab_id: 7, action: "sync", max_tokens: 500 },
+        f.cdp,
+        f.signal,
+      ),
+    ).toMatchObject({ kind: "baseline", baseline_reason: "token_budget_changed" });
+    // A new document in the frame: nothing logged for the old one applies.
+    f.change({ document: "next", structure: 0, textual: 1, texts: text }, false);
+    const replaced = await f.sync();
+    expect(replaced).toMatchObject({ kind: "baseline", observation: { text: VOM } });
+    expect(replaced).not.toHaveProperty("observation_patch");
+  });
+
+  it("leaves strict control re-capturing on every structural batch", async () => {
+    const f = await fixture("strict");
+    f.change({ focusNeutral: true, textual: 0, texts: [] });
+    await f.sync();
+    f.change({ structure: 1, textual: 1, texts: [logged(1, "Version: rev-0", "Version: rev-1")] });
+    const reply = await f.sync();
+    expect(reply).toMatchObject({ kind: "baseline", baseline_reason: "structure_changed" });
+    expect(reply).not.toHaveProperty("observation_patch");
+  });
+
+  it("keeps the action guards: target identity is checked, a stale strict observation refused", async () => {
+    const { f } = await observed();
+    f.change({ structure: 1, textual: 1, texts: [logged(1, "Version: rev-0", "Version: rev-1")] });
+    const delta = await f.sync();
+    expect(delta).toMatchObject({ kind: "delta" });
+
+    // A DOM-targeted action still passes through the target identity check.
+    vi.mocked(checkActionTarget).mockClear();
+    expect(await f.run({ context_id: delta.context_id })).not.toHaveProperty("code");
+    expect(checkActionTarget).toHaveBeenCalled();
+
+    // The page moved on after the delta. An action bound to that strict
+    // observation has no evidence to compare against and is refused untouched.
+    f.send.mockClear();
+    f.change({});
+    const script = (runner: CdpRunner) =>
+      runner.send(7, "Runtime.evaluate", { expression: "submit()" });
+    expect(
+      await f.run(
+        { context_id: delta.context_id, ref: "e1", observation_id: delta.observation_id },
+        "tool.evaluate",
+        script,
+      ),
+    ).toMatchObject({ code: expect.any(String), data: { effect_state: "none" } });
+    expect(f.send).not.toHaveBeenCalled();
+
+    // A ref whose row reads differently after the delta: the next sync
+    // republishes the refs instead of answering unchanged.
+    const row = await observed();
+    row.f.change({
+      structure: 1,
+      textual: 1,
+      texts: [logged(1, "Version: rev-0", "Version: rev-1")],
+    });
+    const patched = await row.f.sync();
+    expect(patched).toMatchObject({ kind: "delta" });
+    vi.mocked(checkActionTarget).mockResolvedValueOnce({
+      code: "permission_denied",
+      message: "row",
+      data: { reason: "virtual_row_recycled", effect_state: "none" },
+    });
+    expect(await row.f.run({ context_id: patched.context_id })).toMatchObject({
+      data: { reason: "virtual_row_recycled" },
+    });
+    expect(await row.f.sync()).toMatchObject({
+      kind: "baseline",
+      baseline_reason: "no_previous_observation",
+    });
+
+    // That refusal ends the patching: the next sync captures the page, with
+    // evidence, so a page that keeps changing cannot refuse the action forever.
+    f.change({
+      structure: 2,
+      textual: 2,
+      texts: [
+        logged(1, "Version: rev-0", "Version: rev-1"),
+        logged(2, "Version: rev-1", "Version: rev-2"),
+      ],
+    });
+    expect(await f.sync()).toMatchObject({ kind: "baseline", baseline_reason: "no_held_text" });
   });
 });

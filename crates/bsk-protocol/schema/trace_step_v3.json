@@ -1,851 +1,25 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "title": "StepV3",
-  "description": "One recorded user action — discriminated union by `op`.",
-  "oneOf": [
-    {
-      "description": "Fields shared by every step variant (flattened in JSON).",
-      "type": "object",
-      "required": [
-        "cause",
-        "id",
-        "op",
-        "result",
-        "state",
-        "to"
-      ],
-      "properties": {
-        "button": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "capturedAt": {
-          "type": [
-            "integer",
-            "null"
-          ],
-          "format": "uint64",
-          "minimum": 0.0
-        },
-        "cause": {
-          "$ref": "#/definitions/NavigationCause"
-        },
-        "checked": {
-          "type": [
-            "boolean",
-            "null"
-          ]
-        },
-        "clickCount": {
-          "type": [
-            "integer",
-            "null"
-          ],
-          "format": "uint32",
-          "minimum": 0.0
-        },
-        "id": {
-          "type": "integer",
-          "format": "uint32",
-          "minimum": 0.0
-        },
-        "op": {
-          "type": "string",
-          "enum": [
-            "navigate"
-          ]
-        },
-        "pageIdentity": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "pageUrl": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "qualityIssues": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "result": {
-          "$ref": "#/definitions/StepResultV3"
-        },
-        "state": {
-          "description": "Observation id immediately before this action.",
-          "type": "string"
-        },
-        "to": {
-          "type": "string"
-        },
-        "topLevelUrl": {
-          "description": "顶层前置页面与交互 frame 的 page_url 分离；可选字段保持历史 v3 兼容。",
-          "type": [
-            "string",
-            "null"
-          ]
-        }
-      }
-    },
-    {
-      "description": "Fields shared by every step variant (flattened in JSON).",
-      "type": "object",
-      "required": [
-        "id",
-        "op",
-        "result",
-        "state"
-      ],
-      "properties": {
-        "button": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "capturedAt": {
-          "type": [
-            "integer",
-            "null"
-          ],
-          "format": "uint64",
-          "minimum": 0.0
-        },
-        "checked": {
-          "type": [
-            "boolean",
-            "null"
-          ]
-        },
-        "clickCount": {
-          "type": [
-            "integer",
-            "null"
-          ],
-          "format": "uint32",
-          "minimum": 0.0
-        },
-        "id": {
-          "type": "integer",
-          "format": "uint32",
-          "minimum": 0.0
-        },
-        "op": {
-          "type": "string",
-          "enum": [
-            "switch_tab"
-          ]
-        },
-        "pageIdentity": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "pageUrl": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "qualityIssues": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "result": {
-          "$ref": "#/definitions/StepResultV3"
-        },
-        "state": {
-          "description": "Observation id immediately before this action.",
-          "type": "string"
-        },
-        "topLevelUrl": {
-          "description": "顶层前置页面与交互 frame 的 page_url 分离；可选字段保持历史 v3 兼容。",
-          "type": [
-            "string",
-            "null"
-          ]
-        }
-      }
-    },
-    {
-      "description": "Fields shared by every step variant (flattened in JSON).",
-      "type": "object",
-      "required": [
-        "id",
-        "op",
-        "result",
-        "state",
-        "target"
-      ],
-      "properties": {
-        "button": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "capturedAt": {
-          "type": [
-            "integer",
-            "null"
-          ],
-          "format": "uint64",
-          "minimum": 0.0
-        },
-        "checked": {
-          "type": [
-            "boolean",
-            "null"
-          ]
-        },
-        "clickCount": {
-          "type": [
-            "integer",
-            "null"
-          ],
-          "format": "uint32",
-          "minimum": 0.0
-        },
-        "id": {
-          "type": "integer",
-          "format": "uint32",
-          "minimum": 0.0
-        },
-        "op": {
-          "type": "string",
-          "enum": [
-            "click"
-          ]
-        },
-        "pageIdentity": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "pageUrl": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "qualityIssues": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "result": {
-          "$ref": "#/definitions/StepResultV3"
-        },
-        "state": {
-          "description": "Observation id immediately before this action.",
-          "type": "string"
-        },
-        "target": {
-          "$ref": "#/definitions/TargetDescriptorV3"
-        },
-        "topLevelUrl": {
-          "description": "顶层前置页面与交互 frame 的 page_url 分离；可选字段保持历史 v3 兼容。",
-          "type": [
-            "string",
-            "null"
-          ]
-        }
-      }
-    },
-    {
-      "description": "Fields shared by every step variant (flattened in JSON).",
-      "type": "object",
-      "required": [
-        "fileCount",
-        "id",
-        "op",
-        "result",
-        "state",
-        "target"
-      ],
-      "properties": {
-        "button": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "capturedAt": {
-          "type": [
-            "integer",
-            "null"
-          ],
-          "format": "uint64",
-          "minimum": 0.0
-        },
-        "checked": {
-          "type": [
-            "boolean",
-            "null"
-          ]
-        },
-        "clickCount": {
-          "type": [
-            "integer",
-            "null"
-          ],
-          "format": "uint32",
-          "minimum": 0.0
-        },
-        "fileCount": {
-          "type": "integer",
-          "format": "uint32",
-          "minimum": 0.0
-        },
-        "id": {
-          "type": "integer",
-          "format": "uint32",
-          "minimum": 0.0
-        },
-        "op": {
-          "type": "string",
-          "enum": [
-            "upload"
-          ]
-        },
-        "pageIdentity": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "pageUrl": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "qualityIssues": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "result": {
-          "$ref": "#/definitions/StepResultV3"
-        },
-        "state": {
-          "description": "Observation id immediately before this action.",
-          "type": "string"
-        },
-        "target": {
-          "$ref": "#/definitions/TargetDescriptorV3"
-        },
-        "topLevelUrl": {
-          "description": "顶层前置页面与交互 frame 的 page_url 分离；可选字段保持历史 v3 兼容。",
-          "type": [
-            "string",
-            "null"
-          ]
-        }
-      }
-    },
-    {
-      "description": "Fields shared by every step variant (flattened in JSON).",
-      "type": "object",
-      "required": [
-        "id",
-        "op",
-        "result",
-        "state",
-        "target"
-      ],
-      "properties": {
-        "button": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "capturedAt": {
-          "type": [
-            "integer",
-            "null"
-          ],
-          "format": "uint64",
-          "minimum": 0.0
-        },
-        "checked": {
-          "type": [
-            "boolean",
-            "null"
-          ]
-        },
-        "clickCount": {
-          "type": [
-            "integer",
-            "null"
-          ],
-          "format": "uint32",
-          "minimum": 0.0
-        },
-        "id": {
-          "type": "integer",
-          "format": "uint32",
-          "minimum": 0.0
-        },
-        "op": {
-          "type": "string",
-          "enum": [
-            "hover"
-          ]
-        },
-        "pageIdentity": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "pageUrl": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "qualityIssues": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "result": {
-          "$ref": "#/definitions/StepResultV3"
-        },
-        "state": {
-          "description": "Observation id immediately before this action.",
-          "type": "string"
-        },
-        "target": {
-          "$ref": "#/definitions/TargetDescriptorV3"
-        },
-        "topLevelUrl": {
-          "description": "顶层前置页面与交互 frame 的 page_url 分离；可选字段保持历史 v3 兼容。",
-          "type": [
-            "string",
-            "null"
-          ]
-        }
-      }
-    },
-    {
-      "description": "Fields shared by every step variant (flattened in JSON).",
-      "type": "object",
-      "required": [
-        "commit",
-        "id",
-        "op",
-        "result",
-        "state",
-        "target",
-        "value"
-      ],
-      "properties": {
-        "button": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "capturedAt": {
-          "type": [
-            "integer",
-            "null"
-          ],
-          "format": "uint64",
-          "minimum": 0.0
-        },
-        "checked": {
-          "type": [
-            "boolean",
-            "null"
-          ]
-        },
-        "clickCount": {
-          "type": [
-            "integer",
-            "null"
-          ],
-          "format": "uint32",
-          "minimum": 0.0
-        },
-        "commit": {
-          "$ref": "#/definitions/FillCommit"
-        },
-        "id": {
-          "type": "integer",
-          "format": "uint32",
-          "minimum": 0.0
-        },
-        "op": {
-          "type": "string",
-          "enum": [
-            "fill"
-          ]
-        },
-        "pageIdentity": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "pageUrl": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "qualityIssues": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "redacted": {
-          "type": "boolean"
-        },
-        "result": {
-          "$ref": "#/definitions/StepResultV3"
-        },
-        "state": {
-          "description": "Observation id immediately before this action.",
-          "type": "string"
-        },
-        "target": {
-          "$ref": "#/definitions/TargetDescriptorV3"
-        },
-        "topLevelUrl": {
-          "description": "顶层前置页面与交互 frame 的 page_url 分离；可选字段保持历史 v3 兼容。",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "value": {
-          "type": "string"
-        }
-      }
-    },
-    {
-      "description": "Fields shared by every step variant (flattened in JSON).",
-      "type": "object",
-      "required": [
-        "id",
-        "op",
-        "result",
-        "state",
-        "target"
-      ],
-      "properties": {
-        "button": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "capturedAt": {
-          "type": [
-            "integer",
-            "null"
-          ],
-          "format": "uint64",
-          "minimum": 0.0
-        },
-        "checked": {
-          "type": [
-            "boolean",
-            "null"
-          ]
-        },
-        "clickCount": {
-          "type": [
-            "integer",
-            "null"
-          ],
-          "format": "uint32",
-          "minimum": 0.0
-        },
-        "id": {
-          "type": "integer",
-          "format": "uint32",
-          "minimum": 0.0
-        },
-        "op": {
-          "type": "string",
-          "enum": [
-            "select"
-          ]
-        },
-        "pageIdentity": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "pageUrl": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "qualityIssues": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "result": {
-          "$ref": "#/definitions/StepResultV3"
-        },
-        "selection": {
-          "type": "array",
-          "items": {
-            "$ref": "#/definitions/SelectedOptionV3"
-          }
-        },
-        "state": {
-          "description": "Observation id immediately before this action.",
-          "type": "string"
-        },
-        "target": {
-          "$ref": "#/definitions/TargetDescriptorV3"
-        },
-        "topLevelUrl": {
-          "description": "顶层前置页面与交互 frame 的 page_url 分离；可选字段保持历史 v3 兼容。",
-          "type": [
-            "string",
-            "null"
-          ]
-        }
-      }
-    },
-    {
-      "description": "Fields shared by every step variant (flattened in JSON).",
-      "type": "object",
-      "required": [
-        "id",
-        "key",
-        "op",
-        "result",
-        "state"
-      ],
-      "properties": {
-        "button": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "capturedAt": {
-          "type": [
-            "integer",
-            "null"
-          ],
-          "format": "uint64",
-          "minimum": 0.0
-        },
-        "checked": {
-          "type": [
-            "boolean",
-            "null"
-          ]
-        },
-        "clickCount": {
-          "type": [
-            "integer",
-            "null"
-          ],
-          "format": "uint32",
-          "minimum": 0.0
-        },
-        "id": {
-          "type": "integer",
-          "format": "uint32",
-          "minimum": 0.0
-        },
-        "key": {
-          "type": "string"
-        },
-        "modifiers": {
-          "type": [
-            "array",
-            "null"
-          ],
-          "items": {
-            "$ref": "#/definitions/KeyModifier"
-          }
-        },
-        "op": {
-          "type": "string",
-          "enum": [
-            "press"
-          ]
-        },
-        "pageIdentity": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "pageUrl": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "qualityIssues": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "result": {
-          "$ref": "#/definitions/StepResultV3"
-        },
-        "state": {
-          "description": "Observation id immediately before this action.",
-          "type": "string"
-        },
-        "target": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/TargetDescriptorV3"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "topLevelUrl": {
-          "description": "顶层前置页面与交互 frame 的 page_url 分离；可选字段保持历史 v3 兼容。",
-          "type": [
-            "string",
-            "null"
-          ]
-        }
-      }
-    },
-    {
-      "description": "Fields shared by every step variant (flattened in JSON).",
-      "type": "object",
-      "required": [
-        "id",
-        "op",
-        "result",
-        "state"
-      ],
-      "properties": {
-        "button": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "capturedAt": {
-          "type": [
-            "integer",
-            "null"
-          ],
-          "format": "uint64",
-          "minimum": 0.0
-        },
-        "checked": {
-          "type": [
-            "boolean",
-            "null"
-          ]
-        },
-        "clickCount": {
-          "type": [
-            "integer",
-            "null"
-          ],
-          "format": "uint32",
-          "minimum": 0.0
-        },
-        "id": {
-          "type": "integer",
-          "format": "uint32",
-          "minimum": 0.0
-        },
-        "op": {
-          "type": "string",
-          "enum": [
-            "scroll"
-          ]
-        },
-        "pageIdentity": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "pageUrl": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "qualityIssues": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "result": {
-          "$ref": "#/definitions/StepResultV3"
-        },
-        "state": {
-          "description": "Observation id immediately before this action.",
-          "type": "string"
-        },
-        "topLevelUrl": {
-          "description": "顶层前置页面与交互 frame 的 page_url 分离；可选字段保持历史 v3 兼容。",
-          "type": [
-            "string",
-            "null"
-          ]
-        }
-      }
-    }
-  ],
   "definitions": {
     "FillCommit": {
-      "type": "string",
       "enum": [
         "enter",
         "suggestion",
         "blur"
-      ]
+      ],
+      "type": "string"
     },
     "KeyModifier": {
-      "description": "Keyboard modifier flags. Multiple flags may be combined; the extension folds them into CDP's bitfield (`alt=1, ctrl=2, meta=4, shift=8`).",
-      "type": "string",
+      "description": "Keyboard modifier flags. Multiple flags may be combined; the\nextension folds them into CDP's bitfield (`alt=1, ctrl=2, meta=4,\nshift=8`).",
       "enum": [
         "alt",
         "ctrl",
         "meta",
         "shift"
-      ]
+      ],
+      "type": "string"
     },
     "NavigationCause": {
-      "type": "string",
       "enum": [
         "user_typed",
         "link",
@@ -854,14 +28,11 @@
         "history",
         "script",
         "browser"
-      ]
+      ],
+      "type": "string"
     },
     "SelectedOptionV3": {
       "description": "One selected option (`select` op).",
-      "type": "object",
-      "required": [
-        "value"
-      ],
       "properties": {
         "label": {
           "type": [
@@ -872,22 +43,25 @@
         "value": {
           "type": "string"
         }
-      }
+      },
+      "required": [
+        "value"
+      ],
+      "type": "object"
     },
     "StepResultV3": {
-      "type": "object",
-      "required": [
-        "state"
-      ],
       "properties": {
         "state": {
           "type": "string"
         }
-      }
+      },
+      "required": [
+        "state"
+      ],
+      "type": "object"
     },
     "TargetDescriptorV3": {
       "description": "Stable semantic handle for an interacted element within a page observation.",
-      "type": "object",
       "properties": {
         "ctx": {
           "type": [
@@ -917,7 +91,815 @@
         "unmatched": {
           "type": "boolean"
         }
-      }
+      },
+      "type": "object"
     }
-  }
+  },
+  "description": "One recorded user action — discriminated union by `op`.",
+  "oneOf": [
+    {
+      "description": "Fields shared by every step variant (flattened in JSON).",
+      "properties": {
+        "button": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "capturedAt": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "cause": {
+          "$ref": "#/definitions/NavigationCause"
+        },
+        "checked": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "clickCount": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "id": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "op": {
+          "const": "navigate",
+          "type": "string"
+        },
+        "pageIdentity": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pageUrl": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "qualityIssues": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "result": {
+          "$ref": "#/definitions/StepResultV3"
+        },
+        "state": {
+          "description": "Observation id immediately before this action.",
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        },
+        "topLevelUrl": {
+          "description": "顶层前置页面与交互 frame 的 page_url 分离；可选字段保持历史 v3 兼容。",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "op",
+        "id",
+        "state",
+        "result",
+        "to",
+        "cause"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Fields shared by every step variant (flattened in JSON).",
+      "properties": {
+        "button": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "capturedAt": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "checked": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "clickCount": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "id": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "op": {
+          "const": "switch_tab",
+          "type": "string"
+        },
+        "pageIdentity": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pageUrl": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "qualityIssues": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "result": {
+          "$ref": "#/definitions/StepResultV3"
+        },
+        "state": {
+          "description": "Observation id immediately before this action.",
+          "type": "string"
+        },
+        "topLevelUrl": {
+          "description": "顶层前置页面与交互 frame 的 page_url 分离；可选字段保持历史 v3 兼容。",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "op",
+        "id",
+        "state",
+        "result"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Fields shared by every step variant (flattened in JSON).",
+      "properties": {
+        "button": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "capturedAt": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "checked": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "clickCount": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "id": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "op": {
+          "const": "click",
+          "type": "string"
+        },
+        "pageIdentity": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pageUrl": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "qualityIssues": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "result": {
+          "$ref": "#/definitions/StepResultV3"
+        },
+        "state": {
+          "description": "Observation id immediately before this action.",
+          "type": "string"
+        },
+        "target": {
+          "$ref": "#/definitions/TargetDescriptorV3"
+        },
+        "topLevelUrl": {
+          "description": "顶层前置页面与交互 frame 的 page_url 分离；可选字段保持历史 v3 兼容。",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "op",
+        "id",
+        "state",
+        "result",
+        "target"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Fields shared by every step variant (flattened in JSON).",
+      "properties": {
+        "button": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "capturedAt": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "checked": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "clickCount": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "fileCount": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "id": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "op": {
+          "const": "upload",
+          "type": "string"
+        },
+        "pageIdentity": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pageUrl": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "qualityIssues": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "result": {
+          "$ref": "#/definitions/StepResultV3"
+        },
+        "state": {
+          "description": "Observation id immediately before this action.",
+          "type": "string"
+        },
+        "target": {
+          "$ref": "#/definitions/TargetDescriptorV3"
+        },
+        "topLevelUrl": {
+          "description": "顶层前置页面与交互 frame 的 page_url 分离；可选字段保持历史 v3 兼容。",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "op",
+        "id",
+        "state",
+        "result",
+        "target",
+        "fileCount"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Fields shared by every step variant (flattened in JSON).",
+      "properties": {
+        "button": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "capturedAt": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "checked": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "clickCount": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "id": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "op": {
+          "const": "hover",
+          "type": "string"
+        },
+        "pageIdentity": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pageUrl": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "qualityIssues": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "result": {
+          "$ref": "#/definitions/StepResultV3"
+        },
+        "state": {
+          "description": "Observation id immediately before this action.",
+          "type": "string"
+        },
+        "target": {
+          "$ref": "#/definitions/TargetDescriptorV3"
+        },
+        "topLevelUrl": {
+          "description": "顶层前置页面与交互 frame 的 page_url 分离；可选字段保持历史 v3 兼容。",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "op",
+        "id",
+        "state",
+        "result",
+        "target"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Fields shared by every step variant (flattened in JSON).",
+      "properties": {
+        "button": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "capturedAt": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "checked": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "clickCount": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "commit": {
+          "$ref": "#/definitions/FillCommit"
+        },
+        "id": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "op": {
+          "const": "fill",
+          "type": "string"
+        },
+        "pageIdentity": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pageUrl": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "qualityIssues": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "redacted": {
+          "type": "boolean"
+        },
+        "result": {
+          "$ref": "#/definitions/StepResultV3"
+        },
+        "state": {
+          "description": "Observation id immediately before this action.",
+          "type": "string"
+        },
+        "target": {
+          "$ref": "#/definitions/TargetDescriptorV3"
+        },
+        "topLevelUrl": {
+          "description": "顶层前置页面与交互 frame 的 page_url 分离；可选字段保持历史 v3 兼容。",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "op",
+        "id",
+        "state",
+        "result",
+        "target",
+        "value",
+        "commit"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Fields shared by every step variant (flattened in JSON).",
+      "properties": {
+        "button": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "capturedAt": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "checked": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "clickCount": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "id": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "op": {
+          "const": "select",
+          "type": "string"
+        },
+        "pageIdentity": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pageUrl": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "qualityIssues": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "result": {
+          "$ref": "#/definitions/StepResultV3"
+        },
+        "selection": {
+          "items": {
+            "$ref": "#/definitions/SelectedOptionV3"
+          },
+          "type": "array"
+        },
+        "state": {
+          "description": "Observation id immediately before this action.",
+          "type": "string"
+        },
+        "target": {
+          "$ref": "#/definitions/TargetDescriptorV3"
+        },
+        "topLevelUrl": {
+          "description": "顶层前置页面与交互 frame 的 page_url 分离；可选字段保持历史 v3 兼容。",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "op",
+        "id",
+        "state",
+        "result",
+        "target"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Fields shared by every step variant (flattened in JSON).",
+      "properties": {
+        "button": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "capturedAt": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "checked": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "clickCount": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "id": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "key": {
+          "type": "string"
+        },
+        "modifiers": {
+          "items": {
+            "$ref": "#/definitions/KeyModifier"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "op": {
+          "const": "press",
+          "type": "string"
+        },
+        "pageIdentity": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pageUrl": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "qualityIssues": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "result": {
+          "$ref": "#/definitions/StepResultV3"
+        },
+        "state": {
+          "description": "Observation id immediately before this action.",
+          "type": "string"
+        },
+        "target": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/TargetDescriptorV3"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "topLevelUrl": {
+          "description": "顶层前置页面与交互 frame 的 page_url 分离；可选字段保持历史 v3 兼容。",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "op",
+        "id",
+        "state",
+        "result",
+        "key"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Fields shared by every step variant (flattened in JSON).",
+      "properties": {
+        "button": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "capturedAt": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "checked": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "clickCount": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "id": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "op": {
+          "const": "scroll",
+          "type": "string"
+        },
+        "pageIdentity": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pageUrl": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "qualityIssues": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "result": {
+          "$ref": "#/definitions/StepResultV3"
+        },
+        "state": {
+          "description": "Observation id immediately before this action.",
+          "type": "string"
+        },
+        "topLevelUrl": {
+          "description": "顶层前置页面与交互 frame 的 page_url 分离；可选字段保持历史 v3 兼容。",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "op",
+        "id",
+        "state",
+        "result"
+      ],
+      "type": "object"
+    }
+  ],
+  "title": "StepV3"
 }

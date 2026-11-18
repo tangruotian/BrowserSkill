@@ -16,6 +16,8 @@ Input is a JSON object (default `{}`), max 64 KiB. Use `--input-file` for comple
 | 1; `not_started` | Rejected before business dispatch | Correct input or rediscover |
 | 2; `unknown` | Submission may have occurred | Query/observe state; never automatically resubmit |
 
+Since 0.5.0 the daemon intent ledger also records an `unknown` call. Both list and call run a page script, so later commands on that tab return `precondition_failed` (`uncertain_prior_effect`) until `cooperate sync` reconciles it; the sync only re-observes and does not tell whether the write took effect.
+
 A correlation ID is not business idempotency. If the tool Schema defines a `request_id`, follow its contract and keep the same key for reconciliation. Do not invent a new key after uncertainty. Cancellation stops waiting/requests cooperative abort; it cannot undo completed side effects.
 
 Only top-level document tools are supported in this release. Frame selection and durable asynchronous jobs are outside this CLI contract. The upstream `bsk mcp` stdio server exposes general browser tools but does not expose this custom `webmcp` command; use the CLI for page-tool discovery/calls.

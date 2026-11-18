@@ -55,9 +55,12 @@ fn tempfile_path(prefix: &str) -> PathBuf {
 async fn spawn_daemon() -> (daemon::DaemonHandle, PathBuf) {
     let port = 0;
     let sock = tempfile_path("bsk-test-tools-m9");
-    let handle = daemon::run(DaemonConfig::new(port), Some(sock.clone()))
-        .await
-        .unwrap();
+    let handle = daemon::run(
+        DaemonConfig::new(port).with_local_auth(bsk::daemon::local_auth::LocalAuthMode::TrustLocal),
+        Some(sock.clone()),
+    )
+    .await
+    .unwrap();
     (handle, sock)
 }
 
@@ -214,6 +217,7 @@ async fn evaluate_round_trips_ok_with_value() {
                 value: Some(json!(2)),
                 error: None,
                 dialogs: vec![],
+                verified: None,
             })
             .unwrap(),
         )
@@ -230,6 +234,7 @@ async fn evaluate_round_trips_ok_with_value() {
             await_promise: Some(true),
             return_by_value: Some(true),
             timeout_ms: None,
+            unverified: None,
         },
     )
     .await
@@ -262,6 +267,7 @@ async fn evaluate_round_trips_dialogs_payload() {
                     handled: JavaScriptDialogHandledAction::Accepted,
                     sequence: 1,
                 }],
+                verified: None,
             })
             .unwrap(),
         )
@@ -278,6 +284,7 @@ async fn evaluate_round_trips_dialogs_payload() {
             await_promise: None,
             return_by_value: None,
             timeout_ms: None,
+            unverified: None,
         },
     )
     .await
@@ -304,6 +311,7 @@ async fn evaluate_round_trips_exception_as_in_band_error() {
                     column: Some(6),
                 }),
                 dialogs: vec![],
+                verified: None,
             })
             .unwrap(),
         )
@@ -320,6 +328,7 @@ async fn evaluate_round_trips_exception_as_in_band_error() {
             await_promise: None,
             return_by_value: None,
             timeout_ms: None,
+            unverified: None,
         },
     )
     .await
@@ -354,6 +363,7 @@ async fn evaluate_propagates_permission_denied() {
             await_promise: None,
             return_by_value: None,
             timeout_ms: None,
+            unverified: None,
         },
     )
     .await
@@ -381,6 +391,7 @@ async fn evaluate_returns_not_found_for_unknown_session() {
             await_promise: None,
             return_by_value: None,
             timeout_ms: None,
+            unverified: None,
         },
     )
     .await
@@ -635,8 +646,13 @@ async fn pipeline_stage_receipt_round_trips_without_becoming_business_success() 
     let _ = do_handshake(&mut ws).await;
     run_extension(ws, |req| {
         assert_eq!(req.method, Method::ToolPipelineStep);
-        let p: bsk_protocol::tools::PipelineParams =
-            serde_json::from_value(req.params.clone().unwrap()).unwrap();
+        // 0.5.0 起 daemon 为对话框/操作追踪注入信封字段；真实扩展在 decodeToolRequest
+        // 中先剥离 `_operation_id` / `_audit_id` 再严格校验，这里按同一约定还原业务参数。
+        let mut params = req.params.clone().unwrap();
+        let envelope = params.as_object_mut().unwrap();
+        assert!(envelope.remove("_operation_id").is_some());
+        envelope.remove("_audit_id");
+        let p: bsk_protocol::tools::PipelineParams = serde_json::from_value(params).unwrap();
         assert_eq!(p.request["requestId"], "attempt-1");
         ResponseBody::Ok(json!({
             "ok": false, "phase": "may_have_executed", "requestId": "attempt-1",

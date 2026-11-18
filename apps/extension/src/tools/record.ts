@@ -54,6 +54,7 @@ import {
   isRpcError,
   lookupSession,
   resolveTargetTab,
+  sessionCdpRunner,
 } from "./shared";
 
 interface ActiveRecording {
@@ -923,6 +924,9 @@ export async function handleRecordStart(
   const startedAtMs = Date.now();
   const maxPageTokens = params.max_page_tokens;
   const redactValues = params.redact_values ?? false;
+  const sessionCdp = deps.cdp
+    ? sessionCdpRunner(deps.cdp, params.session_id, () => manager.get(ctx.sessionId) === ctx)
+    : undefined;
   recordings.set(params.session_id, {
     requestId,
     tabs: new RecordingTabCoordinator(target.tabId, initialUrl),
@@ -942,9 +946,9 @@ export async function handleRecordStart(
     settled: false,
     finishAttempt: null,
     observation:
-      traceVersionOrErr === 3 && deps.cdp
+      traceVersionOrErr === 3 && sessionCdp
         ? new RecordingObservationRuntime({
-            cdp: deps.cdp,
+            cdp: sessionCdp,
             tabsApi: deps.tabsApi,
             maxTokens: maxPageTokens,
             redactValues,
@@ -1018,7 +1022,8 @@ export async function handleRecordStart(
     if (cancelled) return cancelled;
   }
 
-  if (deps.cdp && navigateUrl !== undefined) {
+  // 原地录制保留用户当前页，不能发起起始导航。
+  if (sessionCdp && navigateUrl !== undefined) {
     const nav = await handleNavigate(
       manager,
       {
@@ -1026,7 +1031,7 @@ export async function handleRecordStart(
         url: navigateUrl,
         tab_id: target.tabId,
       },
-      { cdp: deps.cdp, tabsApi: deps.tabsApi, signal: deps.signal },
+      { cdp: sessionCdp, tabsApi: deps.tabsApi, signal: deps.signal },
     );
     if (isRpcError(nav)) {
       await abortPending(false);

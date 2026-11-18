@@ -3,8 +3,8 @@ import type {
   FillCommit,
   KeyModifier,
   NavigationCause,
+  RecordedTargetDescriptorV3,
   StepV3,
-  TargetDescriptorV3,
 } from "@/transport/types";
 
 export interface TargetGeometry {
@@ -40,7 +40,7 @@ interface DraftStateLink {
 interface DraftTarget {
   captureTarget?: CaptureTargetDescriptor;
   targetHint?: TargetMatchHint;
-  matchedTarget?: TargetDescriptorV3;
+  matchedTarget?: RecordedTargetDescriptorV3;
 }
 
 interface DraftNavigationEffect {

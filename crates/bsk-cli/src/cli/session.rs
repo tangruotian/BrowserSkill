@@ -17,7 +17,7 @@ use bsk_protocol::{ErrorCode, Method};
 use clap::{Args, Subcommand};
 use serde::{Deserialize, Serialize};
 
-use crate::cli::ensure_daemon::ensure_daemon;
+use crate::cli::ensure_daemon::ensure_daemon_optimistic as ensure_daemon;
 use crate::cli::error::{self, CliError, Format, RenderExtras};
 use crate::daemon::browsers::EXTENSION_CONNECT_WAIT;
 
@@ -121,10 +121,14 @@ pub struct SessionStartArgs {
     /// Bring the new Agent Window to the foreground.
     #[arg(long)]
     pub focus: bool,
+
+    /// Optional caller scope name to bind this session to.
+    #[arg(long)]
+    pub scope: Option<String>,
 }
 
 /// Parse a `--width` / `--height` Agent Window dimension (CSS pixels).
-fn window_size(s: &str) -> Result<u32, String> {
+pub(crate) fn window_size(s: &str) -> Result<u32, String> {
     let value: u32 = s
         .parse()
         .map_err(|_| format!("invalid window dimension {s:?}: expected a positive integer"))?;
@@ -269,6 +273,7 @@ pub fn dispatch(cmd: SessionCmd, format: Format) -> Result<(), CliError> {
 }
 
 fn run_start(sock: PathBuf, args: SessionStartArgs, format: Format) -> Result<(), CliError> {
+    crate::cli::business_rpc::set_caller_scope(args.scope.clone());
     if args.unattended {
         crate::cli::interaction_policy::warn_legacy_override("--unattended");
     }
@@ -372,40 +377,38 @@ pub fn start_session(sock: PathBuf, opts: SessionStartOptions) -> Result<StartRe
             .validate()
             .map_err(|err| CliError::Local(anyhow::anyhow!(err)))?;
     }
-    if opts.incognito {
-        crate::cli::protocol::require_daemon_support(
-            &sock,
-            "session start --incognito",
-            bsk_protocol::tools::INCOGNITO_SESSION_PROTOCOL,
-            bsk_protocol::tools::supports_incognito_sessions,
-        )?;
-    }
-    call(
-        sock,
-        if opts.request_id.is_some() {
-            Method::SessionStartTracked
+    let method = if opts.request_id.is_some() {
+        Method::SessionStartTracked
+    } else {
+        Method::SessionStart
+    };
+    let mut payload = serde_json::to_value(StartParams {
+        new_tab: opts.new_tab,
+        attach_tab_id: opts.attach_tab_id,
+        controller: opts.controller,
+        incognito: opts.incognito,
+        request_id: opts.request_id,
+        task_name: opts.name,
+        browser_instance_id: opts.browser,
+        width: opts.width,
+        height: opts.height,
+        // 当前页模式沿用用户窗口的焦点状态，不能下发 Agent Window 的聚焦默认值。
+        focused: if opts.mode == SessionMode::CurrentTab {
+            None
         } else {
-            Method::SessionStart
+            Some(opts.focused.unwrap_or(false))
         },
-        Some(StartParams {
-            new_tab: opts.new_tab,
-            attach_tab_id: opts.attach_tab_id,
-            controller: opts.controller,
-            incognito: opts.incognito,
-            request_id: opts.request_id,
-            task_name: opts.name,
-            browser_instance_id: opts.browser,
-            width: opts.width,
-            height: opts.height,
-            focused: if opts.mode == SessionMode::CurrentTab {
-                None
-            } else {
-                Some(opts.focused.unwrap_or(false))
-            },
-            mode: (opts.mode != SessionMode::AgentWindow).then_some(opts.mode),
-        }),
-        SESSION_START_IPC_TIMEOUT,
-    )
+        mode: (opts.mode != SessionMode::AgentWindow).then_some(opts.mode),
+    })
+    .map_err(|e| CliError::Local(anyhow::anyhow!(e)))?;
+    let caller_scope = crate::cli::business_rpc::current_caller_scope();
+    if crate::daemon::scopes::is_isolated_scope(&caller_scope)
+        && let Some(obj) = payload.as_object_mut()
+    {
+        obj.insert("_caller_scope".into(), caller_scope.into());
+        obj.insert("_bind_scope".into(), true.into());
+    }
+    call(sock, method, Some(payload), SESSION_START_IPC_TIMEOUT)
 }
 
 /// Stop a single session by id.
@@ -419,6 +422,27 @@ pub fn stop_session(sock: PathBuf, session_id: &str) -> Result<StopReply, CliErr
         }),
         SESSION_STOP_IPC_TIMEOUT,
     )
+}
+
+pub(super) fn stop_record_session(sock: PathBuf, session_id: &str) -> Result<(), CliError> {
+    let reply: StopReply = call(
+        sock,
+        Method::SessionStop,
+        Some(serde_json::json!({ "session_id": session_id, "recording": true })),
+        SESSION_STOP_IPC_TIMEOUT,
+    )?;
+    if let Some(failure) = reply.failed.into_iter().next() {
+        return Err(CliError::Rpc {
+            code: failure.code,
+            message: failure.message,
+            data: Some(serde_json::json!({
+                "session_id": session_id,
+                "return_failures": reply.return_failures,
+            })),
+            source: None,
+        });
+    }
+    Ok(())
 }
 
 /// Render a `session.start` failure (review I3).
@@ -437,7 +461,7 @@ pub fn stop_session(sock: PathBuf, session_id: &str) -> Result<StopReply, CliErr
 /// ambiguous-label) via the [`RenderExtras`] hook. In `--json` mode
 /// the structured payload still rides inside `error.data` so script
 /// consumers can read it without parsing prose.
-fn handle_start_error(err: CliError, format: Format) -> CliError {
+pub(crate) fn handle_start_error(err: CliError, format: Format) -> CliError {
     if matches!(format, Format::Json) {
         return err;
     }

@@ -1,23 +1,23 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "title": "PipelineParams",
-  "type": "object",
-  "required": [
-    "request",
-    "session_id"
-  ],
+  "additionalProperties": false,
   "properties": {
     "request": true,
     "session_id": {
       "type": "string"
     },
     "tab_id": {
+      "format": "int64",
       "type": [
         "integer",
         "null"
-      ],
-      "format": "int64"
+      ]
     }
   },
-  "additionalProperties": false
+  "required": [
+    "session_id",
+    "request"
+  ],
+  "title": "PipelineParams",
+  "type": "object"
 }

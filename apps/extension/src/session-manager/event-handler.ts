@@ -50,7 +50,6 @@ function chromeWindowEvents(): WindowRemovedListener {
   };
 }
 
-
 /**
  * Watch for the user closing an Agent Window. When that happens we:
  *  1. Drop the local SessionContext (without trying to close the window
@@ -65,40 +64,75 @@ export function attachSessionEventHandler(options: SessionEventHandlerOptions): 
 } {
   const { manager, transport, onSessionsChanged } = options;
   const events = options.windowEvents ?? chromeWindowEvents();
+  /**
+   * 用户关闭 Agent Window 或当前页会话绑定的页签时统一结束会话。
+   * 预期关闭（session.stop 自己关掉窗口）只做异步清理，由 stop 回执结束审计；
+   * 用户关闭则与 0.5.0 一致：先同步释放会话并推送原因，避免取消回执抢先到达，
+   * 再异步释放各页签的 CDP 附着。reason 区分窗口与页签，便于宿主给出正确提示。
+   */
   const dropClosedTarget = (
     ctx: NonNullable<ReturnType<SessionManager["get"]>>,
     reason: "user_closed_window" | "user_closed_tab",
     returnFailures: Array<{ tab_id: number; code: string; message: string }> = [],
     expectedClose = false,
   ): void => {
-    const detach = options.cdp
-      ? options.cdp.detachSession(ctx.sessionId).catch((err) => {
-          console.debug("[bh] session-event cdp detach failed", err);
+    if (expectedClose) {
+      const detach = options.cdp
+        ? options.cdp.detachSession(ctx.sessionId).catch((err) => {
+            console.debug("[bh] session-event cdp detach failed", err);
+          })
+        : Promise.resolve();
+      void detach
+        .then(() => manager.stop(ctx.sessionId, { dropOnly: true }))
+        .then(() => {
+          onSessionsChanged?.();
         })
-      : Promise.resolve();
-    void detach
-      .then(() => manager.stop(ctx.sessionId, { dropOnly: true }))
-      .then(() => {
-        onSessionsChanged?.();
-        // 正常停止由请求响应结束审计，不能误报为用户关闭；异步清理前已固定关闭原因。
-        if (expectedClose) return;
-        const event: EventFrame = {
-          event: "session.window_closed",
-          payload: {
-            session_id: ctx.sessionId,
-            reason,
-            ...(returnFailures.length > 0 ? { return_failures: returnFailures } : {}),
-          },
-        };
-        try {
-          transport.send(event);
-        } catch (err) {
-          console.warn("[bh] could not push session.window_closed event", err);
-        }
-      })
-      .catch((err) => {
-        console.warn("[bh] session-event handler failed", err);
+        .catch((err) => {
+          console.warn("[bh] session-event handler failed", err);
+        });
+      return;
+    }
+    // 释放前固定所有受控页签；当前页会话的附着页签不在 agentCreatedTabs 中。
+    const ownedTabs = new Set([
+      ...ctx.agentCreatedTabs,
+      ...ctx.borrowedTabs.keys(),
+      ...(ctx.observedTabs ?? []),
+      ...(ctx.attachedTabId === undefined ? [] : [ctx.attachedTabId]),
+    ]);
+    manager.release(ctx.sessionId);
+    ctx.refStore.clear();
+    // Publish the reason before cancellation replies can overtake it.
+    const event: EventFrame = {
+      event: "session.window_closed",
+      payload: {
+        session_id: ctx.sessionId,
+        reason,
+        ...(returnFailures.length > 0 ? { return_failures: returnFailures } : {}),
+      },
+    };
+    try {
+      transport.send(event);
+    } catch (err) {
+      console.warn("[bh] could not push session.window_closed event", err);
+    }
+    try {
+      options.onSessionReleased?.(ctx);
+    } catch (error) {
+      console.debug("[bh] session release callback failed", error);
+    }
+    try {
+      onSessionsChanged?.();
+    } catch (error) {
+      console.debug("[bh] released session display refresh failed", error);
+    }
+    for (const id of ownedTabs) {
+      void options.cdp?.releaseSessionTab?.(ctx.sessionId, id).catch((err) => {
+        console.debug("[bh] session-event tab cdp release failed", err);
       });
+    }
+    void options.cdp?.detachSession(ctx.sessionId).catch((err) => {
+      console.debug("[bh] session-event cdp detach failed", err);
+    });
   };
   const tabs = options.tabEvents ?? globalThis.chrome?.tabs;
 
@@ -172,6 +206,10 @@ export function attachSessionEventHandler(options: SessionEventHandlerOptions): 
     // the window itself. Capture the cause before asynchronous cleanup so the
     // normal stop response, rather than a user-close event, ends the audit.
     const expectedClose = manager.isWindowCloseExpected(ctx);
+    if (expectedClose) {
+      dropClosedTarget(ctx, "user_closed_window", [], true);
+      return;
+    }
     const returnFailures = Array.from(ctx.borrowedTabs.keys()).map((tabId) => ({
       tab_id: tabId,
       code: "cdp_failed",
@@ -183,7 +221,7 @@ export function attachSessionEventHandler(options: SessionEventHandlerOptions): 
         returnFailures,
       );
     }
-    dropClosedTarget(ctx, "user_closed_window", returnFailures, expectedClose);
+    dropClosedTarget(ctx, "user_closed_window", returnFailures);
   };
 
   const onTabRemoved = (tabId: number): void => {

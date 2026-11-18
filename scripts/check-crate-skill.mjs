@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { validateSkillDirectory } from "../packages/dsh-plugin-browserskill/scripts/validate-skill.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
+// 本项目产品 Skill 包含当前页附着与 WebMCP 指引，沿用 fork 的入口预算与名称校验。
 const { files } = validateSkillDirectory(`${root}crates/bsk-cli/skill`, {
   maxEntryBytes: 7_100,
   expectedName: "bkw-ai-saas-skill",
