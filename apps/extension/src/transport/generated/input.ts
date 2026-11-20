@@ -909,6 +909,9 @@ export interface ProtocolTypes {
   EventKind: EventKind;
   ExpectationField: ExpectationField;
   ExpectedValue: ExpectedValue;
+  ExtensionUpdateEntry: ExtensionUpdateEntry;
+  ExtensionUpdateParams: ExtensionUpdateParams;
+  ExtensionUpdateResult: ExtensionUpdateResult;
   ExtractAction: ExtractAction;
   ExtractColumn: ExtractColumn;
   ExtractCompleteness: ExtractCompleteness;
@@ -2492,6 +2495,43 @@ export interface EvaluateResult {
   verified?: boolean;
 }
 /**
+ * 单浏览器结论。ok 只表示已核验运行版本或检查确认无需更新；
+ * 已发出检查、下载完成、断开旧连接都不能单独算成功。
+ *
+ * This interface was referenced by `ProtocolTypes`'s JSON-Schema
+ * via the `definition` "ExtensionUpdateEntry".
+ */
+export interface ExtensionUpdateEntry {
+  current_version?: string;
+  instance_id: string;
+  message: string;
+  ok: boolean;
+  previous_version: string;
+  status: string;
+}
+/**
+ * CLI → daemon 的统一升级请求。省略 browser 时更新当前所有已连接浏览器；
+ * min_version 是部署包要求的最低扩展版本，而不是 CLI/Agent 的版本号。
+ *
+ * This interface was referenced by `ProtocolTypes`'s JSON-Schema
+ * via the `definition` "ExtensionUpdateParams".
+ */
+export interface ExtensionUpdateParams {
+  browser?: string;
+  min_version?: string;
+  timeout_ms: number;
+}
+/**
+ * 部分失败也保留其余浏览器的结果，供统一发布系统判断整体退出码。
+ *
+ * This interface was referenced by `ProtocolTypes`'s JSON-Schema
+ * via the `definition` "ExtensionUpdateResult".
+ */
+export interface ExtensionUpdateResult {
+  browsers: ExtensionUpdateEntry[];
+  ok: boolean;
+}
+/**
  * This interface was referenced by `ProtocolTypes`'s JSON-Schema
  * via the `definition` "ExtractColumn".
  */
@@ -3392,6 +3432,33 @@ export interface PingResult {
  * via the `definition` "PipelineParams".
  */
 export interface PipelineParams {
+  /**
+   * Context actually returned by sync. Reusable for target-policy DOM actions;
+   * strict policy consumes it after one action. Never fill it from cached state.
+   */
+  context_id?: string;
+  /**
+   * Strict policy only: observed decision regions. Target policy requires exact
+   * business facts in expect; regions cannot be translated to facts automatically.
+   *
+   * @maxItems 16
+   */
+  depends_on?: string[];
+  /**
+   * Literal conditions checked before input. Selectors search the main document;
+   * use observed refs for iframe/shadow-root targets. Text includes all whitespace.
+   *
+   * @maxItems 16
+   */
+  expect?: ActionExpectation[];
+  /**
+   * Sync's single-use baseline for untargeted/visual actions under target policy,
+   * including untargeted keys and displacement-only drags. Drags with a
+   * target ref/selector need only context_id. A script needs it only when it
+   * states no expect facts; passing both checks the whole page as well.
+   * Strict-policy drag instead accepts its legacy ref-map observation token.
+   */
+  observation_id?: string;
   request: unknown;
   session_id: string;
   tab_id?: number;

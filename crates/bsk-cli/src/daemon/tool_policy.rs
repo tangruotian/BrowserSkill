@@ -93,6 +93,9 @@ pub fn execution_policy(method: &Method) -> ExecutionPolicy {
         | SessionInterrupt
         | ToolPipelineRead
         | ToolPipelineStep
+        // 本项目管理员升级：daemon 在 IPC 层直接处理，自带总期限与逐浏览器核验，
+        // 不进入会话调度队列；此处仅为穷尽匹配声明普通策略。
+        | ExtensionUpdate
         | BrowserList
         | ToolSessionStart
         | ToolSessionStop

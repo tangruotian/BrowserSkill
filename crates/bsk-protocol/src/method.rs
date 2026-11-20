@@ -122,6 +122,10 @@ methods! {
     SessionInterrupt => ("session.interrupt", Daemon, ControlPlane, false, serde_json::Value, serde_json::Value, []),
     SessionRunLog => ("session.run_log", Daemon, ControlPlane, false, serde_json::Value, serde_json::Value, []),
     BrowserList => ("browser.list", Daemon, ControlPlane, false, BrowserListParams, serde_json::Value, []),
+    // 本项目：管理员统一升级控制面，明确允许打断任务，不走会话输入门禁。
+    // 归属 daemon：CLI→daemon 使用下列类型化载荷；daemon 再以空参数向每个扩展派发
+    // 同名请求，扩展在通用工具分发之前单独处理，因此不进入扩展工具目录与策略表。
+    ExtensionUpdate => ("extension.update", Daemon, ControlPlane, false, crate::extension::ExtensionUpdateParams, crate::extension::ExtensionUpdateResult, []),
     ToolSessionStart => ("tool.session_start", Extension, ControlPlane, false, SessionStartParams, SessionStartResult, [IncognitoSessions]),
     ToolSessionStop => ("tool.session_stop", Extension, ControlPlane, false, SessionStopParams, SessionStopOutcome, []),
     ToolWindowResize => ("tool.window_resize", Extension, BrowserMutation, true, WindowResizeParams, WindowResizeResult, [ActionConditions]),
@@ -161,8 +165,12 @@ methods! {
     ToolDebug => ("tool.debug", Extension, ControlPlane, true, DebugParams, DebugResult, [ActionConditions]),
     ToolNetwork => ("tool.network", Extension, PassiveRead, false, NetworkParams, NetworkResult, []),
     // 本项目受约束的 pipeline：读取与写入分属不同方法，分别走只读与写入中断门禁。
+    // pipeline_step 组合 ActionMetadata（0.5.1）：共享控制下写入步骤须携带 cooperate sync
+    // 返回的 context_id；扩展按已定位动作只校验控制上下文，不要求严格整页观察。两者共用
+    // PipelineParams，因此读取请求的 schema 也会接受这些可选字段，但读取不经共享控制门禁、
+    // daemon 也不会为读取自动注入上下文（自动注入只针对 accepts_action_metadata 的方法）。
     ToolPipelineRead => ("tool.pipeline_read", Extension, PassiveRead, false, PipelineParams, serde_json::Value, []),
-    ToolPipelineStep => ("tool.pipeline_step", Extension, BrowserMutation, false, PipelineParams, serde_json::Value, []),
+    ToolPipelineStep => ("tool.pipeline_step", Extension, BrowserMutation, true, PipelineParams, serde_json::Value, [ActionConditions]),
     ToolEvaluate => ("tool.evaluate", Extension, BrowserMutation, true, EvaluateParams, EvaluateResult, [UnverifiedScript, ActionConditions]),
     ToolDialogStatus => ("tool.dialog_status", Extension, PassiveRead, false, DialogStatusParams, DialogStatusResult, [DialogControl]),
     ToolDialogAccept => ("tool.dialog_accept", Extension, BrowserMutation, false, DialogHandleParams, DialogHandleResult, [DialogControl]),

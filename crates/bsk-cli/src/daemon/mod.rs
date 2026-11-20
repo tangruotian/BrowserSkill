@@ -5,6 +5,7 @@ pub mod audit;
 pub mod browsers;
 mod cancel_forward;
 pub mod dialog_operations;
+pub mod extension;
 pub mod file_transfer;
 pub mod inflight;
 pub mod info;

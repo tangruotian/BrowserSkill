@@ -90,6 +90,9 @@ async function fixture() {
   const onAttached = event<[number, chrome.tabs.TabAttachInfo]>();
   const onCreated = event<[chrome.tabs.Tab]>();
   const onCreatedNavigationTarget = event<[{ tabId: number; sourceTabId: number }]>();
+  // 后台现在同步注册更新通知；保留真实监听链路，仍不允许调用个人 Chrome。
+  const onUpdateAvailable = event<[{ version: string }]>();
+  const reload = vi.fn();
   const sendMessage = vi.fn(
     async (_tabId: number, message: OverlayAgentStateMessage): Promise<unknown> => {
       overlay.applyAgentControlMode(message.sessionId, message.mode, message.controller);
@@ -128,6 +131,8 @@ async function fixture() {
       onMessage: event(),
       onConnect: event(),
       getURL: (path: string) => `chrome-extension://test/${path}`,
+      onUpdateAvailable,
+      reload,
     },
     notifications: { onClicked: event(), onButtonClicked: event() },
   });
@@ -150,6 +155,8 @@ async function fixture() {
     sendMessage,
     deps,
     task,
+    onUpdateAvailable,
+    reload,
   };
 }
 
@@ -236,6 +243,15 @@ it("refreshes released-page controls after attachment completes", async () => {
     10,
     expect.objectContaining({ sessionId: null, mode: "hidden" }),
   );
+});
+
+// 从实际 background 初始化验证接线，避免控制器单测通过但忘记挂到后台入口。
+it("wires immediate update reload even with a live task", async () => {
+  const f = await fixture();
+  expect(f.deps.extensionUpdater).toBeDefined();
+  f.onUpdateAvailable.emit({ version: "0.5.1" });
+  expect(f.reload).toHaveBeenCalledTimes(1);
+  expect(f.deps.sessions.list()).toHaveLength(1);
 });
 
 it.each([false, true])("hides an observed tab after detachment, remote=%s", async (remote) => {

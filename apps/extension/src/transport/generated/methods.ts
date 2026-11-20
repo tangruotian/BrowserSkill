@@ -444,6 +444,15 @@ export const methods = [
   {
     "action_metadata": false,
     "effect": "control_plane",
+    "features": [],
+    "method": "extension.update",
+    "owner": "daemon",
+    "params": "ExtensionUpdateParams",
+    "result": "ExtensionUpdateResult"
+  },
+  {
+    "action_metadata": false,
+    "effect": "control_plane",
     "features": [
       "incognito_sessions"
     ],
@@ -844,9 +853,11 @@ export const methods = [
     "result": "AnyValue"
   },
   {
-    "action_metadata": false,
+    "action_metadata": true,
     "effect": "browser_mutation",
-    "features": [],
+    "features": [
+      "action_conditions"
+    ],
     "method": "tool.pipeline_step",
     "owner": "extension",
     "params": "PipelineParams",

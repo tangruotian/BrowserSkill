@@ -1,6 +1,6 @@
 {
   "source": "bsk-protocol",
-  "fingerprint": "47cc8857b7d3173059c80326107096de9285a122d1245400e0b62e53ac6f2a58",
+  "fingerprint": "6b1e2ab0628821ba2ac9ad257996db715bf0759f44923aa3197cfe75341a0bff",
   "protocol_version": "1.9",
   "min_compatible_protocol": "1.0",
   "feature_requirements": [
@@ -245,6 +245,9 @@
     "EventKind",
     "ExpectationField",
     "ExpectedValue",
+    "ExtensionUpdateEntry",
+    "ExtensionUpdateParams",
+    "ExtensionUpdateResult",
     "ExtractAction",
     "ExtractColumn",
     "ExtractCompleteness",

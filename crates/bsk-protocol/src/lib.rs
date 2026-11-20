@@ -4,6 +4,7 @@ pub mod cancel;
 pub mod catalog;
 pub mod compatibility;
 pub mod error;
+pub mod extension;
 pub mod frame;
 pub mod local_auth;
 pub mod method;

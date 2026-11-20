@@ -438,15 +438,25 @@ export const TOOL_POLICIES = {
     domTargeted: false,
     bootstrapAllowed: false,
   },
-  // 与 0.4.2 本项目行为一致：pipeline 不做后台准备、不自动借用、不收养新页签，
-  // 共享控制按非定位动作处理；只有写入步骤在效果层面恢复浏览器控制。
+  // pipeline 不做后台准备、不自动借用、不收养新页签；只有写入步骤在效果层面恢复浏览器控制。
+  //
+  // 共享控制（0.5.1 起，供 chrome-agent 回放使用）：
+  // - pipeline_read 不经共享控制门禁（"session"）。它只做能力探测、页面身份、目标读取与
+  //   上传目标准备，不派发会被归因为人工的指针/键盘输入；唯一的副作用是准备阶段的
+  //   DOM.scrollIntoViewIfNeeded，而滚动按共享控制约定本就不撤销控制。若改为
+  //   passive_read，观察用 guardedRunner 会拒绝这次准备滚动；若保留 guarded_action，
+  //   每次读取都要消耗一个严格观察，回放无法在持续变化的页面上推进。
+  // - pipeline_step 保留 guarded_action：真实输入必须经守卫登记为 Agent 输入，否则内容脚本
+  //   会把回放的点击/填写当作人工操作，撤销控制并让页签长期处于“用户正在编辑”。
+  //   目标策略下控制器把它视为已定位动作，只要求有效 context_id，不要求整页严格观察；
+  //   文档、frame 与目标的一致性仍由 pipeline 自身的 documentEpoch/frameEpoch/requestId 校验。
   "tool.pipeline_read": {
     background: "none",
     resumeControl: "effect",
     opensTabs: false,
     remoteAllowed: true,
     autoBorrowWrite: false,
-    cooperation: "guarded_action",
+    cooperation: "session",
     domTargeted: false,
     bootstrapAllowed: false,
   },

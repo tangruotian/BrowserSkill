@@ -20,6 +20,7 @@ pub mod emulate;
 pub mod ensure_daemon;
 pub mod error;
 pub mod evaluate;
+pub mod extension;
 pub mod extract;
 pub mod get_html;
 pub mod human_loop;
@@ -194,6 +195,10 @@ pub enum Command {
 
     /// List connected browsers.
     Browsers,
+
+    /// Manage installed extensions without updating the CLI from upstream.
+    #[command(subcommand)]
+    Extension(extension::ExtensionCmd),
 
     /// Tab management commands.
     Tab(TabCmd),

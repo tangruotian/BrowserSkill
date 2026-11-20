@@ -1551,3 +1551,89 @@ describe("text deltas under target control", () => {
     expect(await f.sync()).toMatchObject({ kind: "baseline", baseline_reason: "no_held_text" });
   });
 });
+
+/**
+ * 本项目 0.5.1：chrome-agent 回放的 pipeline_step 在目标策略下只凭控制上下文授权。
+ *
+ * 保护的边界：
+ * - 回放每步不消耗、也不要求整页严格观察；否则时钟、轮播等持续变化的页面会让每一步
+ *   都被 observation_required/observation_changed 拒绝，录制流程无法推进。
+ * - 仍必须携带有效 context_id：缺失上下文、人工介入后的旧上下文都在派发前被拒绝，
+ *   effect_state 为 none，调用方可以安全地重新 sync 后重试，不会造成重复提交。
+ * - 回放输入仍经守卫登记为 Agent 输入（readFrames 收到输入预期），不能被内容脚本当成
+ *   人工操作；这正是 pipeline_step 不能简单改成 "session" 豁免的原因。
+ * - 严格策略会话保持旧语义：一个上下文只授权一个动作。
+ */
+describe("pipeline_step under shared control", () => {
+  const press = (runner: CdpRunner) =>
+    runner.send(7, "Input.dispatchMouseEvent", {
+      type: "mousePressed",
+      button: "left",
+      x: 10,
+      y: 20,
+    });
+  const step = { request: { version: 1, op: "click" } };
+
+  it("authorizes repeated target-policy steps by context without a strict observation", async () => {
+    const f = await fixture();
+    expect(await f.run(step, "tool.pipeline_step", press)).toEqual({});
+    // 同一上下文的第二步仍被接受：目标策略上下文在完成的动作之后继续有效。
+    expect(await f.run(step, "tool.pipeline_step", press)).toEqual({});
+    expect(f.send).toHaveBeenCalledTimes(2);
+    // 指针输入派发前向帧登记了 Agent 输入预期，内容脚本据此不把它计为人工输入。
+    expect(
+      f.readFrames.mock.calls.some(
+        ([, input]) => (input as { type?: string } | undefined)?.type === "pointerdown",
+      ),
+    ).toBe(true);
+  });
+
+  it("refuses a step without a context before dispatch", async () => {
+    const f = await fixture();
+    expect(
+      await f.run({ ...step, context_id: undefined }, "tool.pipeline_step", press),
+    ).toMatchObject({ code: "permission_denied", data: { effect_state: "none" } });
+    expect(f.send).not.toHaveBeenCalled();
+  });
+
+  it("refuses a stale context after human intervention and accepts a fresh sync", async () => {
+    const f = await fixture();
+    f.change({ human: 1, lastInput: 10_000 });
+    expect(await f.run(step, "tool.pipeline_step", press)).toMatchObject({
+      code: "permission_denied",
+      data: { effect_state: "none" },
+    });
+    expect(f.send).not.toHaveBeenCalled();
+    // 人工输入安静期结束后重新同步，新的上下文可以继续回放。
+    f.advance();
+    const next = await f.sync();
+    expect(next.context_id).toEqual(expect.any(String));
+    expect(
+      await f.run({ ...step, context_id: next.context_id }, "tool.pipeline_step", press),
+    ).toEqual({});
+    expect(f.send).toHaveBeenCalledOnce();
+  });
+
+  it("keeps strict-policy sessions on one action per context", async () => {
+    const f = await fixture("strict");
+    expect(await f.run(step, "tool.pipeline_step", press)).toEqual({});
+    expect(await f.run(step, "tool.pipeline_step", press)).toMatchObject({
+      code: "permission_denied",
+    });
+    expect(f.send).toHaveBeenCalledOnce();
+  });
+
+  // pipeline_read 不经共享控制门禁：无需上下文，且准备阶段的滚动不能被观察守卫拒绝。
+  it("lets pipeline reads and their preparation scroll run without a context", async () => {
+    const f = await fixture();
+    f.change({ human: 1, lastInput: 10_000 });
+    expect(
+      await f.run(
+        { request: { version: 1, op: "read" }, context_id: undefined },
+        "tool.pipeline_read",
+        async (runner) => runner.send(7, "DOM.scrollIntoViewIfNeeded", { backendNodeId: 4 }),
+      ),
+    ).toEqual({});
+    expect(f.send).toHaveBeenCalledOnce();
+  });
+});

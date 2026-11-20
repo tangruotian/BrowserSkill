@@ -1,0 +1,57 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "definitions": {
+    "ExtensionUpdateEntry": {
+      "description": "单浏览器结论。ok 只表示已核验运行版本或检查确认无需更新；\n已发出检查、下载完成、断开旧连接都不能单独算成功。",
+      "properties": {
+        "current_version": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "instance_id": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "previous_version": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "instance_id",
+        "previous_version",
+        "ok",
+        "status",
+        "message"
+      ],
+      "type": "object"
+    }
+  },
+  "description": "部分失败也保留其余浏览器的结果，供统一发布系统判断整体退出码。",
+  "properties": {
+    "browsers": {
+      "items": {
+        "$ref": "#/definitions/ExtensionUpdateEntry"
+      },
+      "type": "array"
+    },
+    "ok": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "ok",
+    "browsers"
+  ],
+  "title": "ExtensionUpdateResult",
+  "type": "object"
+}

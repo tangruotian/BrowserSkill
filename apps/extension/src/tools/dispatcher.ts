@@ -132,6 +132,8 @@ interface HoverLatchScope {
 
 export interface DispatcherDeps {
   cooperation?: CooperationController;
+  /** 管理员更新走独立快路径，不等待审计、任务或页面工具。 */
+  extensionUpdater?: import("@/lib/extension-update").ExtensionUpdater;
   video?: VideoManager;
   debug?: DebugManager;
   transport: Transport;
@@ -177,6 +179,7 @@ const OPERATION_SETTLING_RETRY_MS = 1_000;
  * takes the fast path.
  */
 export class ToolDispatcher {
+  private readonly extensionUpdater?: import("@/lib/extension-update").ExtensionUpdater;
   private readonly video?: VideoManager;
   private readonly debug?: DebugManager;
   private readonly transport: Transport;
@@ -212,6 +215,7 @@ export class ToolDispatcher {
 
   constructor(deps: DispatcherDeps) {
     this.cooperation = deps.cooperation;
+    this.extensionUpdater = deps.extensionUpdater;
     this.video = deps.video;
     this.debug = deps.debug;
     this.transport = deps.transport;
@@ -321,6 +325,13 @@ export class ToolDispatcher {
   private async dispatch(msg: ProtocolFrame): Promise<void> {
     if (!isRequestFrame(msg)) return;
     const raw = msg;
+
+    // 不依赖 session_id；管理员明确允许打断任务。没有控制器的旧实现仍返回
+    // unknown_method，部署端必须明确失败，不能降级成普通页面 evaluate。
+    if (raw.method === "extension.update" && this.extensionUpdater) {
+      await this.extensionUpdater.handle(raw, (reply) => this.transport.send(reply));
+      return;
+    }
 
     // Cancel frames take a fast path: trip the matching controller
     // (if any), reply with `{cancelled}` so the daemon can answer

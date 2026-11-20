@@ -312,6 +312,24 @@ These features offer export and deletion. Stopping a task or disconnecting does 
 
 Existing scripts must follow the [shared-control workflow](crates/bsk-cli/skill/references/cooperation.md): after initial navigation, synchronize with `bsk cooperate sync` and pass its `context_id` as `--context`. Target-policy DOM actions can reuse that context across actions and supplementary reads; use `--expect` to protect decision facts. Scripts, untargeted keys and visual actions also require the sync's `observation_id` as `--observation`. Synchronize again after human intervention or navigation. Select `--policy strict` on the first sync to retain one action per context. Reload the updated skill before continuing.
 
+For managed fork deployments (chrome-agent / AIHub), update the CLI/agent from the coordinated
+deployment package, not the upstream self-updater. The package's `install.sh` handles first
+installation and upgrades; upgrades also invoke the admin command below:
+
+```bash
+bsk extension update --all --min-version <packaged extension version> --timeout 120s
+```
+
+This command checks all currently connected extensions (or `--browser <id-or-label>`),
+immediately reloads available updates without waiting for tasks, and verifies the running
+version after reconnect. `--json` provides per-browser results; any failure exits nonzero.
+Chrome throttling is reported, not retried in a tight loop. An extension build that predates
+`extension.update`, or one installed under a different extension ID, reports `unsupported` and
+needs a one-time centrally managed install/update; old daemons must be replaced by the bundled build.
+The browser itself and business tabs are not intentionally closed, but active tasks are interrupted.
+Chrome's periodic available-update events also reload immediately in this fork.
+
+Upstream CLI-only update instructions (not for managed fork deployments):
 Finish active browser tasks, then update the CLI:
 
 ```sh

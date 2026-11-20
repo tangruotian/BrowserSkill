@@ -1664,9 +1664,16 @@ export class CooperationController implements ControlAuthority {
       params.image_y !== undefined;
     // Authorized by the control context plus explicit checks, not by a strict
     // observation of the whole page.
+    //
+    // 本项目：目标策略下 pipeline_step 同样只凭有效控制上下文授权。回放请求携带录制时的
+    // 页面约束、documentEpoch/frameEpoch 与 requestId，并在扩展内自行唯一定位目标；整页
+    // 严格观察每步都会被消耗，且在时钟、轮播等持续变化的页面上几乎必然被拒绝。
+    // 其余守卫保持不变：输入仍登记为 Agent 输入，人工介入、文档替换、用户停止与
+    // 交还等待仍会撤销或拒绝本步；严格策略会话不受此影响，仍按非定位动作处理。
     const targeted =
       targetPolicy &&
       (scopedScript ||
+        req.method === "tool.pipeline_step" ||
         (policy.domTargeted &&
           !visual &&
           !!(primaryTarget?.ref || primaryTarget?.selector) &&
