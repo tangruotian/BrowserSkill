@@ -4,23 +4,13 @@
 //! the `@eN` refs of the current observation. Matching is exact, and anything this
 //! parser cannot read simply does not match, which stops the run instead of guessing.
 //! `tests/fixtures/vom_contract.json` is shared with the renderer's own tests.
-use serde::{Deserialize, Serialize};
+pub use bsk_protocol::system::LoggedTarget as Target;
 
 /// How the renderer replaces the value of a sensitive field.
 pub(crate) const SENSITIVE_MASK: &str = "•••";
 const DRAG_HINTS: [&str; 3] = ["[draggable]", "[drop-target]", "[drag-handle]"];
 /// States the extension appends to a name. They change while the name does not.
 const NAME_STATES: [&str; 2] = [" [has-submenu]", " [expanded]"];
-
-/// A stable description of an element: exact role, name and, when needed, context.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Target {
-    pub role: String,
-    pub name: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub ctx: Option<String>,
-}
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub(crate) struct Line {
@@ -120,23 +110,38 @@ fn parse_line(line: &str) -> Option<Line> {
     {
         return None;
     }
+    rest = rest.trim_start_matches(' ');
     for hint in DRAG_HINTS {
         if let Some(tail) = rest.strip_prefix(hint) {
             rest = tail.trim_start_matches(' ');
         }
     }
-    let name = json_string(rest);
-    if let Some((_, tail)) = &name {
+    let mut name = None;
+    if let Some((parsed, tail)) = json_string(rest) {
+        name = Some(without_state(parsed));
+        rest = tail;
+    }
+    if let Some((field, tail)) = field_label(rest) {
+        if name.is_none() {
+            name = Some(field);
+        }
         rest = tail;
     }
     let (ctx, rest) = context(rest);
     Some(Line {
         element,
         role: role.to_owned(),
-        name: name.map(|(name, _)| without_state(name)),
+        name,
         ctx,
         value: value(rest),
     })
+}
+
+fn field_label(text: &str) -> Option<(String, &str)> {
+    let tail = text.trim_start_matches(' ').strip_prefix("[field: ")?;
+    let (label, tail) = json_string(tail)?;
+    let rest = tail.strip_prefix(']')?;
+    ends_annotation(rest).then_some((label, rest))
 }
 
 fn without_state(name: String) -> String {
@@ -176,7 +181,8 @@ fn ends_annotation(rest: &str) -> bool {
 /// Context is literal page text, so its closing bracket is the first one that
 /// the rest of the line can follow.
 fn context(text: &str) -> (Option<String>, &str) {
-    let Some(tail) = text.strip_prefix(" [ctx: ") else {
+    let trimmed = text.trim_start_matches(' ');
+    let Some(tail) = trimmed.strip_prefix("[ctx: ") else {
         return (None, text);
     };
     for (index, _) in tail.match_indices(']') {
@@ -190,12 +196,13 @@ fn context(text: &str) -> (Option<String>, &str) {
 
 fn value(mut text: &str) -> Option<String> {
     loop {
-        if let Some(tail) = text.strip_prefix(" =") {
+        text = text.trim_start_matches(' ');
+        if let Some(tail) = text.strip_prefix('=') {
             return json_string(tail).map(|(value, _)| value);
         }
-        if let Some(tail) = text.strip_prefix(" placeholder=") {
+        if let Some(tail) = text.strip_prefix("placeholder=") {
             text = json_string(tail)?.1;
-        } else if text.starts_with(" [") {
+        } else if text.starts_with('[') {
             let close = text
                 .match_indices(']')
                 .map(|(index, _)| index)
@@ -341,14 +348,65 @@ mod tests {
 
     #[test]
     fn a_menu_is_the_same_control_whether_or_not_it_is_open() {
-        let closed = parse("@vom 1\n  @e1 combobox \"Region [has-submenu]\"");
-        let open = parse("@vom 1\n  @e1 combobox \"Region [expanded]\"");
-        for page in [closed, open] {
+        let closed = parse("@vom 1\n  @e1 combobox \"Region\" [has-submenu]");
+        let open = parse("@vom 1\n  @e1 combobox \"Region\" [expanded]");
+        let custom_closed =
+            parse("@vom 1\n  @e1 combobox \"Region\" [custom-dropdown: click to open]");
+        let custom_open = parse("@vom 1\n  @e1 combobox \"Region\" [custom-dropdown: expanded]");
+        let legacy_closed = parse("@vom 1\n  @e1 combobox \"Region [has-submenu]\"");
+        let legacy_open = parse("@vom 1\n  @e1 combobox \"Region [expanded]\"");
+        for page in [
+            closed,
+            open,
+            custom_closed,
+            custom_open,
+            legacy_closed,
+            legacy_open,
+        ] {
             assert_eq!(
                 page.candidates(&target("combobox", "Region", None)).len(),
                 1
             );
         }
+    }
+
+    #[test]
+    fn field_labels_and_unnamed_sensitive_values_are_parsed_accurately() {
+        let page = parse(concat!(
+            "@vom 1\n",
+            "  @e1 textbox [field: \"Password\"] [filled] =\"•••\"\n",
+            "  @e2 textbox [filled] =\"•••\"\n",
+            "  @e3 textbox [field: \"Qty [pcs]\"] [ctx: ORD-1] [filled] placeholder=\"0\" =\"5\"\n",
+            "  @e4 textbox [ctx: ORD-2] [filled] =\"•••\"\n",
+            "  @e5 textbox =\"•••\""
+        ));
+        assert_eq!(page.lines.len(), 5);
+        assert_eq!(page.lines[0].name.as_deref(), Some("Password"));
+        assert!(page.lines[0].masked());
+        assert_eq!(
+            page.candidates(&target("textbox", "Password", None)).len(),
+            1
+        );
+
+        assert_eq!(page.lines[1].name, None);
+        assert!(page.lines[1].masked());
+
+        assert_eq!(page.lines[2].name.as_deref(), Some("Qty [pcs]"));
+        assert_eq!(page.lines[2].ctx.as_deref(), Some("ORD-1"));
+        assert_eq!(page.lines[2].value.as_deref(), Some("5"));
+        assert_eq!(
+            page.candidates(&target("textbox", "Qty [pcs]", Some("ORD-1")))[0]
+                .element
+                .as_deref(),
+            Some("e3")
+        );
+
+        assert_eq!(page.lines[3].name, None);
+        assert_eq!(page.lines[3].ctx.as_deref(), Some("ORD-2"));
+        assert!(page.lines[3].masked());
+
+        assert_eq!(page.lines[4].name, None);
+        assert!(page.lines[4].masked());
     }
 
     #[test]

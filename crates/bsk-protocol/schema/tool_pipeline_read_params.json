@@ -85,7 +85,10 @@
         "null"
       ]
     },
-    "request": true,
+    "request": {
+      "additionalProperties": true,
+      "type": "object"
+    },
     "session_id": {
       "type": "string"
     },

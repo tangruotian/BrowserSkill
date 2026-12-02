@@ -1,13 +1,13 @@
-import type { CdpFrame, CdpTarget } from "@/browser-driver/frame-graph";
-import { type CdpRunner, sendToCdpTarget } from "./shared";
+import type { FrameDocumentHandle, FrameDocumentInfo } from "@/browser-driver/frame-handles";
+import { type CdpRunner, sendToFrameHandle } from "./shared";
 
 export interface FrameScope {
   origin: string;
   pathPrefix: string;
 }
 export interface PipelineDocument {
-  frame?: CdpFrame;
-  target: CdpTarget;
+  frame?: FrameDocumentInfo;
+  target: FrameDocumentHandle;
   nodeId: number;
   backendNodeId: number;
   /** 当前 isolated world 中的文档句柄，仅在本次 objectGroup 生命周期内使用。 */
@@ -25,12 +25,12 @@ export async function resolvePipelineDocument(
       "DOM.getDocument",
       { depth: 0 },
     );
-    return { target: { tabId }, ...doc.root };
+    return { target: await cdp.getMainFrameHandle(tabId), ...doc.root };
   }
-  if (!cdp.getFrameGraph) throw new Error("Frame routing unavailable; update BrowserSkill");
-  const graph = await cdp.getFrameGraph(tabId);
+  if (!cdp.getFrameDocuments) throw new Error("Frame routing unavailable; update BrowserSkill");
+  const graph = await cdp.getFrameDocuments(tabId);
   let parent = graph.rootFrameId;
-  let selected: CdpFrame | undefined;
+  let selected: FrameDocumentInfo | undefined;
   for (const scope of path) {
     const matches = graph.frames.filter((frame) => {
       if (frame.parentFrameId !== parent || !frame.url) return false;
@@ -47,38 +47,37 @@ export async function resolvePipelineDocument(
     parent = selected!.frameId;
   }
   if (!selected) throw new Error("Missing frame");
-  if (selected.target.sessionId && !cdp.sendToTarget) throw new Error("OOPIF routing unavailable");
-  const world = await sendToCdpTarget<{ executionContextId: number }>(
+  const world = await sendToFrameHandle<{ executionContextId: number }>(
     cdp,
-    selected.target,
+    selected.handle,
     "Page.createIsolatedWorld",
     { frameId: selected.frameId, worldName: "bsk-pipeline" },
   );
-  const evaluated = await sendToCdpTarget<{ result: { objectId?: string } }>(
+  const evaluated = await sendToFrameHandle<{ result: { objectId?: string } }>(
     cdp,
-    selected.target,
+    selected.handle,
     "Runtime.evaluate",
     { expression: "document", contextId: world.executionContextId, objectGroup: group },
   );
   if (!evaluated.result.objectId) throw new Error("Cannot resolve frame document");
   // 子文档所在 CDP session 必须先启用 DOM 树映射，否则 requestNode 可能返回
   // 无效的前端 nodeId。对象句柄与后端 ID 同时保留，后续读取不必再次 resolveNode。
-  await sendToCdpTarget(cdp, selected.target, "DOM.getDocument", { depth: 0 });
-  const requested = await sendToCdpTarget<{ nodeId: number }>(
+  await sendToFrameHandle(cdp, selected.handle, "DOM.getDocument", { depth: 0 });
+  const requested = await sendToFrameHandle<{ nodeId: number }>(
     cdp,
-    selected.target,
+    selected.handle,
     "DOM.requestNode",
     { objectId: evaluated.result.objectId },
   );
-  const described = await sendToCdpTarget<{ node: { backendNodeId: number } }>(
+  const described = await sendToFrameHandle<{ node: { backendNodeId: number } }>(
     cdp,
-    selected.target,
+    selected.handle,
     "DOM.describeNode",
     { nodeId: requested.nodeId },
   );
   return {
     frame: selected,
-    target: selected.target,
+    target: selected.handle,
     nodeId: requested.nodeId,
     backendNodeId: described.node.backendNodeId,
     objectId: evaluated.result.objectId,

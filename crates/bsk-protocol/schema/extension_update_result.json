@@ -29,6 +29,7 @@
       "required": [
         "instance_id",
         "previous_version",
+        "current_version",
         "ok",
         "status",
         "message"

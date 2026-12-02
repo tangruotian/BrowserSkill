@@ -1,6 +1,6 @@
-//! Daemon scheduling policy. Exhaustive matching makes every new method choose
-//! a timeout and cancellation policy independently of its browser effect class.
-use bsk_protocol::Method;
+//! Daemon scheduling policy derived directly from compile-time `MethodSpec`
+//! metadata in `bsk-protocol` (zero duplicated tables, zero wildcard arms).
+use bsk_protocol::{DeadlineKind, Method, OutcomeKind};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Deadline {
@@ -9,11 +9,22 @@ pub enum Deadline {
     BorrowConfirmation,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Outcome {
     Ordinary,
-    EffectAwareAction,
+    SessionStop,
+    TabBorrow,
+    RequestHelp,
+    FullPageCapture,
+    EffectAwareInput,
+    EffectAwarePage,
     FileTransfer,
+}
+
+impl Outcome {
+    pub const fn is_effect_aware_action(self) -> bool {
+        matches!(self, Self::EffectAwareInput | Self::EffectAwarePage)
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -24,114 +35,69 @@ pub struct ExecutionPolicy {
     pub outcome: Outcome,
 }
 
-pub fn execution_policy(method: &Method) -> ExecutionPolicy {
-    use Method::*;
-    const ORDINARY: ExecutionPolicy = ExecutionPolicy {
-        deadline: Deadline::Standard,
-        response_grace: false,
-        cancel_at_deadline: false,
-        outcome: Outcome::Ordinary,
+pub fn execution_policy(method: &Method, params: &serde_json::Value) -> ExecutionPolicy {
+    let spec = method.spec();
+    let deadline = match spec.deadline {
+        DeadlineKind::Standard => Deadline::Standard,
+        DeadlineKind::FullPage => Deadline::FullPage,
+        DeadlineKind::BorrowConfirmation => Deadline::BorrowConfirmation,
     };
-    match method {
-        ToolTabBorrow => ExecutionPolicy {
-            deadline: Deadline::BorrowConfirmation,
-            cancel_at_deadline: true,
-            ..ORDINARY
-        },
-        ToolNavigate | ToolNavigateBack | ToolNavigateForward | ToolReload => ExecutionPolicy {
-            response_grace: true,
-            cancel_at_deadline: true,
-            outcome: Outcome::EffectAwareAction,
-            ..ORDINARY
-        },
-        ToolWaitForNavigation | ToolWaitForElement => ExecutionPolicy {
-            response_grace: true,
-            ..ORDINARY
-        },
-        ToolClick | ToolPress | ToolWheel | ToolDrag | ToolFill | ToolSelect | ToolFocus
-        | ToolBlur | ToolHover | ToolScrollTo | ToolEvaluate => ExecutionPolicy {
-            cancel_at_deadline: true,
-            outcome: Outcome::EffectAwareAction,
-            ..ORDINARY
-        },
-        ToolUpload | ToolDownload => ExecutionPolicy {
-            response_grace: true,
-            cancel_at_deadline: true,
-            outcome: Outcome::FileTransfer,
-            ..ORDINARY
-        },
-        ToolScreenshotFullPage => ExecutionPolicy {
-            deadline: Deadline::FullPage,
-            cancel_at_deadline: true,
-            ..ORDINARY
-        },
-        ToolRequestHelp => ExecutionPolicy {
-            response_grace: true,
-            cancel_at_deadline: true,
-            ..ORDINARY
-        },
-        ToolCooperate
-        | AuditRequest
-        | LedgerRequest
-        | LocalAuthPair
-        | LocalAuthDevices
-        | LocalAuthRevoke
-        | LocalAuthRotate
-        | LocalAuthSetMode
-        | SystemHandshake
-        | SystemPing
-        | SystemStatus
-        | SessionStart
-        | SessionStartTracked
-        | SessionRequest
-        | SessionRunLog
-        | SessionStop
-        | SessionStopAll
-        | SessionList
-        // 本项目扩展方法：中断确认是控制面；pipeline 与 0.4.2 一致按普通调度，
-        // 结果语义由 pipeline 自己的 requestId 与文档回执协议负责。
-        | SessionInterrupt
-        | ToolPipelineRead
-        | ToolPipelineStep
-        // 本项目管理员升级：daemon 在 IPC 层直接处理，自带总期限与逐浏览器核验，
-        // 不进入会话调度队列；此处仅为穷尽匹配声明普通策略。
-        | ExtensionUpdate
-        | BrowserList
-        | ToolSessionStart
-        | ToolSessionStop
-        | ToolWindowResize
-        | ToolEmulate
-        | ToolTabList
-        | ToolTabCreate
-        | ToolTabClose
-        | ToolTabReturn
-        | ToolTabSelect
-        | ToolSnapshot
-        | ToolObserve
-        | ToolGetHtml
-        | ToolRead
-        | ToolExtract
-        | ToolVideo
-        | ToolScreenshot
-        | ToolScreenshotRead
-        | ToolScreenshotRelease
-        | ToolConsole
-        | ToolDebug
-        | ToolNetwork
-        | ToolDialogStatus
-        | ToolDialogAccept
-        | ToolDialogDismiss
-        | ToolOperationAwait
-        | ToolOperationCancel
-        | ToolWaitMs
-        | ToolRecordStart
-        | ToolRecordStop
-        | ToolRecordAwait
-        | TransferBegin
-        | TransferChunk
-        | TransferFinish
-        | TransferRead
-        | TransferRelease
-        | Cancel => ORDINARY,
+    let outcome = match method.outcome_with_params(params) {
+        OutcomeKind::Ordinary => Outcome::Ordinary,
+        OutcomeKind::SessionStop => Outcome::SessionStop,
+        OutcomeKind::TabBorrow => Outcome::TabBorrow,
+        OutcomeKind::RequestHelp => Outcome::RequestHelp,
+        OutcomeKind::FullPageCapture => Outcome::FullPageCapture,
+        OutcomeKind::EffectAwareInput => Outcome::EffectAwareInput,
+        OutcomeKind::EffectAwarePage => Outcome::EffectAwarePage,
+        OutcomeKind::FileTransfer => Outcome::FileTransfer,
+    };
+    ExecutionPolicy {
+        deadline,
+        response_grace: spec.response_grace,
+        cancel_at_deadline: method.cancel_at_deadline_with_params(params),
+        outcome,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mutating_window_emulate_and_tab_close_keep_effect_aware_policy() {
+        for method in [
+            Method::ToolWindowResize,
+            Method::ToolEmulate,
+            Method::ToolTabClose,
+        ] {
+            let policy = execution_policy(&method, &serde_json::Value::Null);
+            assert_eq!(policy.outcome, Outcome::EffectAwareInput);
+            assert!(policy.outcome.is_effect_aware_action());
+            assert!(policy.cancel_at_deadline);
+        }
+    }
+
+    #[test]
+    fn mutating_debug_subactions_use_effect_aware_page_policy_and_deadline_cancel() {
+        for action in [
+            "replay",
+            "rule_add",
+            "rule_enable",
+            "rule_disable",
+            "rule_remove",
+        ] {
+            let policy =
+                execution_policy(&Method::ToolDebug, &serde_json::json!({ "action": action }));
+            assert_eq!(policy.outcome, Outcome::EffectAwarePage);
+            assert!(policy.outcome.is_effect_aware_action());
+            assert!(policy.cancel_at_deadline);
+        }
+        let read_policy = execution_policy(
+            &Method::ToolDebug,
+            &serde_json::json!({ "action": "request" }),
+        );
+        assert_eq!(read_policy.outcome, Outcome::Ordinary);
+        assert!(!read_policy.cancel_at_deadline);
     }
 }

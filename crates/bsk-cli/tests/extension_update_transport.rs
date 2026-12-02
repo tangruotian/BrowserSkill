@@ -28,9 +28,9 @@ async fn connect(addr: SocketAddr, version: &str) -> Ws {
     let handshake = json!({
         "id": "handshake", "method": "system.handshake",
         "params": {
-            "client": "browser-skill-extension", "version": version, "protocol_version": "1.3",
+            "client": "browser-skill-extension", "version": version, "protocol_version": bsk_protocol::PROTOCOL_VERSION,
             "instance_id": "managed-test", "browser": {"name": "Chrome", "version": "131"},
-            "label": "Managed test", "min_compatible_protocol": "1.0"
+            "label": "Managed test", "min_compatible_protocol": bsk_protocol::MIN_COMPATIBLE_PROTOCOL
         }
     });
     ws.send(Message::Text(handshake.to_string())).await.unwrap();

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SessionManager } from "@/session-manager/manager";
 import type { InteractionDeps } from "../interaction";
 import { handlePipeline, type PipelineParams } from "../pipeline";
-import type { CdpRunner } from "../shared";
+import { createStubCdpRunner } from "../shared";
 
 const action = vi.hoisted(() => vi.fn());
 vi.mock("../interaction", () => ({
@@ -106,21 +106,31 @@ async function setup(
     }
     throw new Error("Unexpected CDP method " + method);
   });
-  const cdp = {
+  const cdp = createStubCdpRunner({
     send,
-    getFrameGraph: async () => ({
+    getFrameDocuments: async () => ({
       rootFrameId: "root",
       frames: [
-        { frameId: "root", target: { tabId: 1 }, url: "https://example.test/customers" },
+        {
+          frameId: "root",
+          loaderId: "root-loader",
+          processKey: "root",
+          isOutOfProcess: false,
+          handle: { tabId: 1, frameId: "root", loaderId: "root-loader" },
+          url: "https://example.test/customers",
+        },
         {
           frameId: "child",
           parentFrameId: "root",
-          target: { tabId: 1 },
+          loaderId: "child-loader",
+          processKey: "root",
+          isOutOfProcess: false,
+          handle: { tabId: 1, frameId: "child", loaderId: "child-loader" },
           url: "https://child.test/form",
         },
       ],
     }),
-  } as unknown as CdpRunner;
+  });
   const tab = {
     id: 1,
     windowId: 100,

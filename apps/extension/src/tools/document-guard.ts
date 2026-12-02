@@ -1,5 +1,5 @@
 import type { SessionContext } from "@/session-manager/manager";
-import type { CdpRunner } from "./shared";
+import { type CdpRunner, delegateCdpRunner } from "./shared";
 
 /**
  * 普通 Agent 的页签/文档守卫由 page(guard=true) 签发。代理按一次工具调用冻结守卫，
@@ -41,24 +41,19 @@ export function guardedCdp<T extends CdpRunner>(cdp: T, ctx: SessionContext | nu
     if (input?.type === "mousePressed" || input?.type === "keyDown" || input?.type === "rawKeyDown")
       heldInputs.add(key);
   };
-  return new Proxy(cdp, {
-    get(target, property) {
-      if (property === "send")
-        return async <R>(tabId: number, method: string, params?: object): Promise<R> => {
-          await check(tabId, method, params);
-          return target.send<R>(tabId, method, params);
-        };
-      if (property === "sendToTarget" && target.sendToTarget)
-        return async <R>(
-          destination: Parameters<NonNullable<CdpRunner["sendToTarget"]>>[0],
-          method: string,
-          params?: object,
-        ): Promise<R> => {
-          await check(destination.tabId, method, params);
-          return target.sendToTarget!<R>(destination, method, params);
-        };
-      const value: unknown = Reflect.get(target, property);
-      return typeof value === "function" ? value.bind(target) : value;
+  return delegateCdpRunner(cdp, {
+    async send<R>(tabId: number, method: string, params?: object, signal?: AbortSignal) {
+      await check(tabId, method, params);
+      return cdp.send<R>(tabId, method, params, signal);
+    },
+    async sendToFrame<R>(
+      destination: Parameters<CdpRunner["sendToFrame"]>[0],
+      method: string,
+      params?: object,
+      guard?: Parameters<CdpRunner["sendToFrame"]>[3],
+    ) {
+      await check(destination.tabId, method, params);
+      return cdp.sendToFrame<R>(destination, method, params, guard);
     },
   });
 }

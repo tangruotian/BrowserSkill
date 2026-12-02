@@ -1,0 +1,21 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "description": "只处理已绑定会话的中断，确认时携带调用方先前读到的标识。",
+  "properties": {
+    "acknowledge": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "session_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "session_id"
+  ],
+  "title": "SessionInterruptParams",
+  "type": "object"
+}

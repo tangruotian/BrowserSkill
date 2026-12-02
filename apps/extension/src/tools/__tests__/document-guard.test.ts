@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { SessionContext } from "@/session-manager/manager";
 import { RefStore } from "@/session-manager/ref-store";
 import { guardedCdp } from "../document-guard";
-import type { CdpRunner } from "../shared";
+import { type CdpRunner, createStubCdpRunner } from "../shared";
 
 /** 最后一刻输入边界：页面已换文档时必须零 Input 派发，清理命令仍能执行。 */
 describe("document guard", () => {
@@ -11,7 +11,10 @@ describe("document guard", () => {
     const send = vi.fn(async (_tab: number, method: string) =>
       method === "DOM.getDocument" ? { root: { backendNodeId: epoch } } : {},
     );
-    const cdp: CdpRunner = { send: send as CdpRunner["send"], getAttachmentId: () => "attachment" };
+    const cdp = createStubCdpRunner({
+      send: send as CdpRunner["send"],
+      getAttachmentId: () => "attachment",
+    });
     const ctx: SessionContext = {
       sessionId: "session",
       mode: "current_tab",

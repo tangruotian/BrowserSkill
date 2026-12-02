@@ -2,7 +2,7 @@
 //! JSON 输入先在本机校验，发现令牌绑定实际会话和页面。退出码 0=成功返回，1=明确失败，
 //! 2=可能已派发而结果未知。任何错误均不自动重试；超时/取消不能保证已提交的业务回滚。
 use super::{
-    business_rpc,
+    business_rpc::ClientContext,
     ensure_daemon::ensure_daemon,
     error::{CliError, Format},
 };
@@ -138,7 +138,7 @@ fn rpc_failure(error: &CliError, is_call: bool) -> Value {
         is_call,
     )
 }
-fn execute(args: WebMcpArgs) -> anyhow::Result<Value> {
+fn execute(args: WebMcpArgs, ctx: &ClientContext) -> anyhow::Result<Value> {
     let (target, mut request, is_call) = match args.sub {
         WebMcpSub::List(target) => (target, json!({"action":"list"}), false),
         WebMcpSub::Call(args) => {
@@ -172,8 +172,12 @@ fn execute(args: WebMcpArgs) -> anyhow::Result<Value> {
         timeout_ms: Some(target.timeout + 2000),
         // WebMCP 发现与调用必须经过观察回执校验，绝不使用 unverified 绕过页面证据。
         unverified: None,
+        context_id: None,
+        observation_id: None,
+        expect: None,
+        depends_on: None,
     };
-    let result = business_rpc::call::<_, EvaluateResult>(
+    let result = ctx.call::<_, EvaluateResult>(
         info.sock_path,
         "webmcp",
         Method::ToolEvaluate,
@@ -185,9 +189,9 @@ fn execute(args: WebMcpArgs) -> anyhow::Result<Value> {
         Err(error) => rpc_failure(&error, is_call),
     })
 }
-pub fn dispatch(args: WebMcpArgs, _format: Format) -> Result<(), CliError> {
-    let value =
-        execute(args).unwrap_or_else(|error| failure("not_started", &error.to_string(), false));
+pub fn dispatch(args: WebMcpArgs, ctx: &ClientContext, _format: Format) -> Result<(), CliError> {
+    let value = execute(args, ctx)
+        .unwrap_or_else(|error| failure("not_started", &error.to_string(), false));
     let code = if value["outcome"] == "unknown" {
         2
     } else if value["ok"] == true {

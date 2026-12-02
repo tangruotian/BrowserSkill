@@ -1,4 +1,4 @@
-import type { CdpTarget } from "@/browser-driver/frame-graph";
+import type { FrameDocumentHandle } from "@/browser-driver/frame-handles";
 import { captureSelection } from "@/lib/recording/selection-evidence";
 import type { SessionManager } from "@/session-manager/manager";
 import {
@@ -13,11 +13,13 @@ import {
 import { type FrameScope, resolvePipelineDocument } from "./pipeline-frames";
 import { fitReplayViewport, restoreReplayViewport, type ZoomApi } from "./replay-viewport";
 import {
+  type CdpDispatchGuard,
+  delegateCdpRunner,
   enforceAgentWindow,
   isRpcError,
   lookupSession,
   resolveTargetTab,
-  sendToCdpTarget,
+  sendToFrameHandle,
 } from "./shared";
 
 type Scalar = string | number | boolean;
@@ -493,7 +495,7 @@ export async function handlePipeline(
   params: PipelineParams,
   read: boolean,
   deps: InteractionDeps & { zoomApi?: ZoomApi },
-): Promise<Record<string, unknown>> {
+): Promise<{ ok: boolean; [field: string]: unknown }> {
   let phase = "not_started";
   const fail = (message: string) => ({
     ok: false,
@@ -527,7 +529,7 @@ export async function handlePipeline(
   const tid = tab.tabId;
   const r = params.request;
   const group = "pipeline-" + crypto.randomUUID();
-  let frameTarget: CdpTarget | undefined;
+  let frameTarget: FrameDocumentHandle | undefined;
   try {
     deps.signal?.throwIfAborted();
     cdp.trackSessionTab?.(ctx.sessionId, tid);
@@ -595,10 +597,10 @@ export async function handlePipeline(
     const target = r.target as Target;
     const scope = target.frame?.length
       ? await resolvePipelineDocument(cdp, tid, target.frame, group)
-      : { target: { tabId: tid }, ...document.root, frame: undefined };
+      : { target: await cdp.getMainFrameHandle(tid), ...document.root, frame: undefined };
     frameTarget = scope.target;
     const scopedSend = <T = unknown>(method: string, args?: object) =>
-      sendToCdpTarget<T>(cdp, scope.target, method, args);
+      sendToFrameHandle<T>(cdp, scope.target, method, args);
     if (
       scope.frame &&
       (!read || r.op === "prepare_upload") &&
@@ -700,9 +702,7 @@ export async function handlePipeline(
       // 复用 refStore 的页签/frame 绑定，文件 staging 与 chooser 生命周期仍由 bsk upload 管理。
       const ref = "pipeline-" + crypto.randomUUID();
       ctx.refStore.set(ref, candidate.backendId, {
-        tabId: tid,
-        ...(scope.frame ? { frameId: scope.frame.frameId } : {}),
-        ...(scope.target.sessionId ? { cdpSessionId: scope.target.sessionId } : {}),
+        ...scope.target,
       });
       return { ok: true, ref, ...page, ...frameEvidence };
     }
@@ -733,14 +733,13 @@ export async function handlePipeline(
         return { ok: true, phase: "input_acknowledged", requestId: r.requestId, ...page };
     }
     ctx.refStore.set(ref, selected.backendId, {
-      tabId: tid,
-      ...(scope.frame ? { frameId: scope.frame.frameId } : {}),
-      ...(scope.target.sessionId ? { cdpSessionId: scope.target.sessionId } : {}),
+      ...scope.target,
     });
     const dispatch = async <T = unknown>(
-      address: CdpTarget,
+      address: FrameDocumentHandle,
       method: string,
       args?: object,
+      guard?: CdpDispatchGuard,
     ): Promise<T> => {
       deps.signal?.throwIfAborted();
       if (
@@ -759,7 +758,7 @@ export async function handlePipeline(
           if (
             liveScope.frame?.frameId !== scope.frame.frameId ||
             liveScope.backendNodeId !== scope.backendNodeId ||
-            liveScope.target.sessionId !== scope.target.sessionId
+            liveScope.target.loaderId !== scope.target.loaderId
           )
             throw new Error("Frame changed before dispatch");
         }
@@ -772,7 +771,7 @@ export async function handlePipeline(
         if (!live.connected || !live.matches || !live.enabled || !live.visible || !live.hit)
           throw new Error("Target changed or became blocked before dispatch");
         if (scope.frame && point) {
-          const hit = await sendToCdpTarget<{ backendNodeId: number; frameId?: string }>(
+          const hit = await sendToFrameHandle<{ backendNodeId: number; frameId?: string }>(
             cdp,
             address,
             "DOM.getNodeForLocation",
@@ -804,16 +803,17 @@ export async function handlePipeline(
         method === "DOM.scrollIntoViewIfNeeded"
       )
         phase = "may_have_executed";
-      return sendToCdpTarget<T>(cdp, address, method, args);
+      return sendToFrameHandle<T>(cdp, address, method, args, guard);
     };
-    const guardedCdp = {
-      ...cdp,
-      trackSessionTab: cdp.trackSessionTab?.bind(cdp),
-      getFrameGraph: cdp.getFrameGraph?.bind(cdp),
-      send: <T = unknown>(tabId: number, method: string, args?: object) =>
-        dispatch<T>({ tabId }, method, args),
-      sendToTarget: dispatch,
-    };
+    const guardedCdp = delegateCdpRunner(cdp, {
+      send: async <T = unknown>(
+        tabId: number,
+        method: string,
+        args?: object,
+        signal?: AbortSignal,
+      ) => dispatch<T>(await cdp.getMainFrameHandle(tabId, signal), method, args, { signal }),
+      sendToFrame: dispatch,
+    });
     const actionDeps = { ...deps, cdp: guardedCdp };
     const p = { session_id: params.session_id, tab_id: tid, ref };
     // 控件内部滚动使用固定实现，经过与原生点击相同的文档/遮挡/取消检查。
@@ -860,8 +860,8 @@ export async function handlePipeline(
     return fail(error instanceof Error ? error.message : "Pipeline failed");
   } finally {
     await cdp.send(tid, "Runtime.releaseObjectGroup", { objectGroup: group }).catch(() => {});
-    if (frameTarget?.sessionId)
-      await sendToCdpTarget(cdp, frameTarget, "Runtime.releaseObjectGroup", {
+    if (frameTarget?.frameId)
+      await sendToFrameHandle(cdp, frameTarget, "Runtime.releaseObjectGroup", {
         objectGroup: group,
       }).catch(() => {});
   }

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { validateSkillDirectory } from "../packages/dsh-plugin-browserskill/scripts/validate-skill.mjs";
+import { CANONICAL_SKILL_MAX_ENTRY_BYTES, validateSkillDirectory } from "./lib/validate-skill.mjs";
 
 function fixture(t, files) {
   const root = mkdtempSync(join(tmpdir(), "bsk-skill-validation-"));
@@ -17,7 +17,7 @@ function fixture(t, files) {
 }
 
 const metadata =
-  "---\nname: browser-skill\ndescription: |\n  Read pages and\n  fill forms.\n---\n\n";
+  "---\nname: bkw-ai-saas-skill\ndescription: |\n  Read pages and\n  fill forms.\n---\n\n";
 
 test("validates metadata and linked resources without injecting their bodies", (t) => {
   const root = fixture(t, {
@@ -40,7 +40,7 @@ test("LF and CRLF multiline metadata agree without changing resource bytes", (t)
       for (const name of Object.keys(files)) files[name] = files[name].replaceAll("\n", newline);
       const root = fixture(t, files);
       const skill = validateSkillDirectory(root);
-      assert.equal(skill.name, "browser-skill");
+      assert.equal(skill.name, "bkw-ai-saas-skill");
       assert.equal(skill.description, "Read pages and fill forms.");
       for (const [name, source] of Object.entries(files)) {
         assert.equal(skill.files.get(name), source);
@@ -50,24 +50,20 @@ test("LF and CRLF multiline metadata agree without changing resource bytes", (t)
   }
 });
 
-test("both authored skill packages validate in LF and CRLF checkouts", (t) => {
-  for (const [path, maxEntryBytes, expectedName] of [
-    ["crates/bsk-cli/skill", 7_100, "bkw-ai-saas-skill"],
-    ["packages/dsh-plugin-browserskill/skill", 4_500, "browser-skill"],
-  ]) {
-    const original = validateSkillDirectory(fileURLToPath(new URL(`../${path}`, import.meta.url)), {
-      maxEntryBytes,
-      expectedName,
-    });
-    for (const newline of ["\n", "\r\n"]) {
-      const files = Object.fromEntries(
-        [...original.files].map(([name, content]) => [name, content.replace(/\r?\n/g, newline)]),
-      );
-      const skill = validateSkillDirectory(fixture(t, files), { maxEntryBytes, expectedName });
-      assert.equal(skill.name, original.name);
-      assert.equal(skill.description, original.description);
-      assert.deepEqual(Object.fromEntries(skill.files), files);
-    }
+test("canonical skill package validates in LF and CRLF checkouts", (t) => {
+  const maxEntryBytes = CANONICAL_SKILL_MAX_ENTRY_BYTES;
+  const original = validateSkillDirectory(
+    fileURLToPath(new URL("../crates/bsk-cli/skill", import.meta.url)),
+    { maxEntryBytes },
+  );
+  for (const newline of ["\n", "\r\n"]) {
+    const files = Object.fromEntries(
+      [...original.files].map(([name, content]) => [name, content.replace(/\r?\n/g, newline)]),
+    );
+    const skill = validateSkillDirectory(fixture(t, files), { maxEntryBytes });
+    assert.equal(skill.name, original.name);
+    assert.equal(skill.description, original.description);
+    assert.deepEqual(Object.fromEntries(skill.files), files);
   }
 });
 
@@ -90,20 +86,4 @@ test("enforces entry point budget independently of reference size", (t) => {
   });
   assert.doesNotThrow(() => validateSkillDirectory(root, { maxEntryBytes: 500 }));
   assert.throws(() => validateSkillDirectory(root, { maxEntryBytes: 10 }), /budget/);
-});
-
-test("checks the DSH tool contract in deferred files as well as the entry point", (t) => {
-  for (const reference of [
-    "Run bsk click",
-    "```sh\ncommand\n```",
-    "browser_unknown({})",
-    "browser_session({})",
-    "bsk_unknown({})",
-  ]) {
-    const root = fixture(t, {
-      "SKILL.md": `${metadata}bsk_session [details](references/details.md)`,
-      "references/details.md": reference,
-    });
-    assert.throws(() => validateSkillDirectory(root, { browserTools: ["bsk_session"] }));
-  }
 });

@@ -34,6 +34,7 @@
 }
 
 /* 蓝色品牌覆盖页内工具栏与目标标记，不改共享控制的交互或权限规则。 */
+
 /* Shared tabs keep native input available; only the card itself receives pointer input. */
 .bsk-cooperation,
 .bsk-cooperation-target {

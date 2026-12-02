@@ -1,7 +1,15 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "allOf": [
-    true
+  "additionalProperties": true,
+  "description": "Pipeline 的读写操作返回共同的 ok 字段，动作特有的定位证据和回执按原格式透传。",
+  "properties": {
+    "ok": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "ok"
   ],
-  "title": "AnyValue"
+  "title": "PipelineResult",
+  "type": "object"
 }

@@ -116,6 +116,8 @@ async fn update_one(
     let mut receiver = match browser.dispatch(RequestFrame {
         id: id.clone(),
         method: Method::ExtensionUpdate,
+        audit_id: None,
+        operation_id: None,
         params: Some(json!({})),
     }) {
         Ok(receiver) => receiver,

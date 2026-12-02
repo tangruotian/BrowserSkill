@@ -1,5 +1,5 @@
 import { resolvePipelineDocument } from "@/tools/pipeline-frames";
-import { type CdpRunner, sendToCdpTarget } from "@/tools/shared";
+import { type CdpRunner, sendToFrameHandle } from "@/tools/shared";
 import type { TargetEvidenceV3 } from "@/transport/types";
 import { captureSelection } from "./selection-evidence";
 import type { TargetedRecordingDraft } from "./types";
@@ -67,13 +67,13 @@ export async function captureAfter(
   const initial = draft.matchedTarget?.evidence ?? draft.captureTarget?.evidence;
   if (!initial?.selector || initial.frame === undefined) return;
   const group = "record-after-" + crypto.randomUUID();
-  let target: { tabId: number; sessionId?: string } | undefined;
+  let target: import("@/browser-driver/frame-handles").FrameDocumentHandle | undefined;
   let stopped = false;
   const read = async (): Promise<NonNullable<TargetEvidenceV3["after"]>> => {
     const doc = await resolvePipelineDocument(cdp, tabId, initial.frame!, group);
     target = doc.target;
     const send = <T>(method: string, args?: object) =>
-      sendToCdpTarget<T>(cdp, doc.target, method, args);
+      sendToFrameHandle<T>(cdp, doc.target, method, args);
     // frame 解析已获得文档对象时直接复用；主文档使用稳定 backendNodeId，
     // 不再依赖可因 DOM 更新失效的前端 nodeId。这里只重读证据，从不再次派发动作。
     const resolved = doc.objectId
@@ -101,7 +101,7 @@ export async function captureAfter(
     if (
       current.backendNodeId !== doc.backendNodeId ||
       current.frame?.frameId !== doc.frame?.frameId ||
-      current.target.sessionId !== doc.target.sessionId
+      current.target.loaderId !== doc.target.loaderId
     )
       throw new Error("document-changed");
     return result.result.value;
@@ -143,7 +143,7 @@ export async function captureAfter(
     after = await Promise.race([
       observe().finally(() => {
         if (target)
-          void sendToCdpTarget(cdp, target, "Runtime.releaseObjectGroup", {
+          void sendToFrameHandle(cdp, target, "Runtime.releaseObjectGroup", {
             objectGroup: group,
           }).catch(() => {});
       }),
@@ -162,9 +162,9 @@ export async function captureAfter(
     stopped = true;
     clearTimeout(timer);
     if (target)
-      void sendToCdpTarget(cdp, target, "Runtime.releaseObjectGroup", { objectGroup: group }).catch(
-        () => {},
-      );
+      void sendToFrameHandle(cdp, target, "Runtime.releaseObjectGroup", {
+        objectGroup: group,
+      }).catch(() => {});
   }
   if (signal?.aborted) return;
   if (after.status === "unavailable" && initial.after?.status === "observed") return;

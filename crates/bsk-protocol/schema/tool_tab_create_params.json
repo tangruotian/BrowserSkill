@@ -1,5 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
   "description": "Params for `tool.tab_create`. Agent Window sessions create inside their\nisolated window. Current-tab sessions create inside the already controlled\nuser window and atomically rebind their single fixed target to the new tab.",
   "properties": {
     "active": {

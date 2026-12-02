@@ -1,5 +1,6 @@
 use crate::cli::{
-    TOOL_IPC_TIMEOUT, business_rpc,
+    TOOL_IPC_TIMEOUT,
+    business_rpc::ClientContext,
     ensure_daemon::ensure_daemon,
     error::{CliError, Format},
 };
@@ -18,7 +19,7 @@ pub struct PipelineArgs {
     #[arg(long = "tab-id")]
     pub tab_id: Option<i64>,
 }
-pub fn dispatch(args: PipelineArgs, _format: Format) -> Result<(), CliError> {
+pub fn dispatch(args: PipelineArgs, ctx: &ClientContext, _format: Format) -> Result<(), CliError> {
     if args.request.len() > 65536 {
         return Err(CliError::Local(anyhow::anyhow!(
             "pipeline request exceeds 64 KiB"
@@ -27,7 +28,7 @@ pub fn dispatch(args: PipelineArgs, _format: Format) -> Result<(), CliError> {
     let request: serde_json::Value =
         serde_json::from_str(&args.request).context("invalid pipeline JSON")?;
     let info = ensure_daemon().context("ensure daemon")?;
-    let reply: serde_json::Value = business_rpc::call(
+    let reply: serde_json::Value = ctx.call(
         info.sock_path,
         "pipeline",
         if args.read {
@@ -39,6 +40,10 @@ pub fn dispatch(args: PipelineArgs, _format: Format) -> Result<(), CliError> {
             session_id: args.session,
             tab_id: args.tab_id,
             request,
+            context_id: None,
+            observation_id: None,
+            expect: None,
+            depends_on: None,
         }),
         TOOL_IPC_TIMEOUT,
     )?;

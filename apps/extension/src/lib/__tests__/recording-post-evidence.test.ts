@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import type { CdpRunner, ChromeTabsApi } from "@/tools/shared";
+import { type CdpRunner, type ChromeTabsApi, createStubCdpRunner } from "@/tools/shared";
 import type { RecordingObservationSession } from "../recording/observation-session";
 import { captureAfter, localAfter, postEvidenceSource } from "../recording/post-evidence";
 import { captureSelection } from "../recording/selection-evidence";
@@ -57,7 +57,7 @@ it.each([false, true])("后置采集使用 backend 身份，文档替换=%s 时�
     if (method === "Runtime.releaseObjectGroup") return {};
     throw new Error("不应派发 " + method);
   });
-  await captureAfter({ send } as unknown as CdpRunner, 4, draft);
+  await captureAfter(createStubCdpRunner({ send: send as CdpRunner["send"] }), 4, draft);
   expect(draft.matchedTarget?.evidence?.after?.status).toBe("observed");
   expect(send.mock.calls.filter((call) => call[1] === "Runtime.callFunctionOn")).toHaveLength(
     replace ? 2 : 1,
@@ -80,7 +80,7 @@ it("后置目标歧义是具体缺口，不反复采集也不覆盖已有有效�
       };
     return {};
   });
-  await captureAfter({ send } as unknown as CdpRunner, 1, draft);
+  await captureAfter(createStubCdpRunner({ send: send as CdpRunner["send"] }), 1, draft);
   expect(draft.matchedTarget?.evidence?.after?.code).toBe("ambiguous-target");
   expect(send.mock.calls.filter((call) => call[1] === "Runtime.callFunctionOn")).toHaveLength(1);
 });

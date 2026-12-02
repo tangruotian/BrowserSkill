@@ -3,10 +3,16 @@ import { resolvePipelineDocument } from "../pipeline-frames";
 import type { CdpRunner } from "../shared";
 
 function fixture(oopif = false) {
-  const target = { tabId: 1, ...(oopif ? { sessionId: "child-session" } : {}) };
+  const target = { tabId: 1, frameId: "child", loaderId: "child-loader" };
   const frames = [
     { frameId: "root", target: { tabId: 1 }, url: "https://host.test" },
-    { frameId: "child", parentFrameId: "root", url: "https://child.test/form", target },
+    {
+      frameId: "child",
+      parentFrameId: "root",
+      url: "https://child.test/form",
+      handle: target,
+      isOutOfProcess: oopif,
+    },
   ];
   const send = vi.fn(async (_address: unknown, method: string) => {
     if (method === "Page.createIsolatedWorld") return { executionContextId: 42 };
@@ -19,8 +25,8 @@ function fixture(oopif = false) {
   });
   const cdp = {
     send,
-    sendToTarget: send,
-    getFrameGraph: vi.fn(async () => ({ rootFrameId: "root", frames })),
+    sendToFrame: send,
+    getFrameDocuments: vi.fn(async () => ({ rootFrameId: "root", frames })),
   } as unknown as CdpRunner;
   return { cdp, send, frames };
 }
@@ -38,7 +44,7 @@ it.each([
   expect(result.backendNodeId).toBe(200);
   expect(result.frame?.frameId).toBe("child");
   expect(s.send).toHaveBeenCalledWith(
-    oopif ? { tabId: 1, sessionId: "child-session" } : 1,
+    s.frames[1]!.handle,
     "Page.createIsolatedWorld",
     expect.objectContaining({ frameId: "child" }),
   );

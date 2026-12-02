@@ -4,6 +4,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "wxt";
+import { DEFAULT_DAEMON_WS_URL } from "./src/transport/generated/methods";
 
 // Resolve the extension's own version once at config-evaluation time
 // so every entrypoint sees the same string. Reading package.json this
@@ -38,7 +39,16 @@ export default defineConfig({
   srcDir: "src",
   outDir: "dist",
   modules: ["@wxt-dev/module-react"],
-  // 发行品牌仅影响 Chrome 展示名称；扩展协议、bsk CLI 和上游包名保持兼容。
+  hooks: {
+    "build:manifestGenerated": (_wxt, manifest) => {
+      if (manifest.content_scripts?.length === 0) {
+        delete manifest.content_scripts;
+      }
+      if (manifest.host_permissions?.includes("<all_urls>")) {
+        manifest.host_permissions = ["<all_urls>"];
+      }
+    },
+  },
   manifest: {
     name: "bkw-ai-saas",
     description:
@@ -80,7 +90,7 @@ export default defineConfig({
       },
     },
   },
-  vite: () => ({
+  vite: (env) => ({
     plugins: [
       tailwindcss(),
       {
@@ -93,13 +103,27 @@ export default defineConfig({
           });
         },
       },
+      ...(env.mode === "production"
+        ? [
+            {
+              name: "browser-skill-strip-output-validators",
+              enforce: "pre" as const,
+              load(id: string) {
+                if (
+                  id.replaceAll("\\", "/").endsWith("/src/transport/generated/output-validators.js")
+                ) {
+                  return "export {};";
+                }
+                return null;
+              },
+            },
+          ]
+        : []),
     ],
     define: {
       __BSK_EXT_BUILD__: JSON.stringify(EXTENSION_BUILD),
       __BSK_EXT_VERSION__: JSON.stringify(EXTENSION_VERSION),
-      __BSK_DAEMON_WS_URL__: JSON.stringify(
-        process.env.BSK_DAEMON_WS_URL ?? "ws://127.0.0.1:52800",
-      ),
+      __BSK_DAEMON_WS_URL__: JSON.stringify(process.env.BSK_DAEMON_WS_URL ?? DEFAULT_DAEMON_WS_URL),
     },
     resolve: {
       alias: {

@@ -27,6 +27,8 @@ export interface SessionEventHandlerOptions {
       (typeof chrome.tabs)[K],
       "addListener" | "removeListener"
     >;
+  } & {
+    onReplaced?: Pick<typeof chrome.tabs.onReplaced, "addListener" | "removeListener">;
   };
   agentOverlayReset?: AgentOverlayResetApi;
   /** Runs synchronously after ownership is removed, before renderer/CDP cleanup. */
@@ -73,7 +75,7 @@ export function attachSessionEventHandler(options: SessionEventHandlerOptions): 
   const dropClosedTarget = (
     ctx: NonNullable<ReturnType<SessionManager["get"]>>,
     reason: "user_closed_window" | "user_closed_tab",
-    returnFailures: Array<{ tab_id: number; code: string; message: string }> = [],
+    returnFailures: import("@/transport/generated/types").ReturnFailure[] = [],
     expectedClose = false,
   ): void => {
     if (expectedClose) {
@@ -198,6 +200,8 @@ export function attachSessionEventHandler(options: SessionEventHandlerOptions): 
   };
   const onAttached = (tabId: number, info: chrome.tabs.TabAttachInfo) =>
     expectedTabMoves.onAttached(tabId, info.newWindowId);
+  const onTabReplaced = (_addedTabId: number, removedTabId: number) =>
+    expectedTabMoves.forget(removedTabId);
 
   const onRemoved = (windowId: number): void => {
     const ctx = manager.findByWindowId(windowId);
@@ -212,7 +216,7 @@ export function attachSessionEventHandler(options: SessionEventHandlerOptions): 
     }
     const returnFailures = Array.from(ctx.borrowedTabs.keys()).map((tabId) => ({
       tab_id: tabId,
-      code: "cdp_failed",
+      code: "cdp_failed" as const,
       message: "Agent Window was closed before borrowed tab could be returned",
     }));
     if (returnFailures.length > 0) {
@@ -235,12 +239,14 @@ export function attachSessionEventHandler(options: SessionEventHandlerOptions): 
   tabs?.onDetached.addListener(onDetached);
   tabs?.onAttached.addListener(onAttached);
   tabs?.onRemoved.addListener(onTabRemoved);
+  tabs?.onReplaced?.addListener(onTabReplaced);
   return {
     dispose: () => {
       events.removeListener(onRemoved);
       tabs?.onDetached.removeListener(onDetached);
       tabs?.onAttached.removeListener(onAttached);
       tabs?.onRemoved.removeListener(onTabRemoved);
+      tabs?.onReplaced?.removeListener(onTabReplaced);
     },
   };
 }
