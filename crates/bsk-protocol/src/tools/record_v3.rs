@@ -32,6 +32,8 @@ fn trace_v3_version_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schem
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct TargetDescriptorV3 {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// 定位证据是可扩展对象，旧录制可以省略，未知字段按原样保留。
+    #[schemars(with = "Option<std::collections::BTreeMap<String, serde_json::Value>>")]
     pub evidence: Option<serde_json::Value>,
     #[serde(default, skip_serializing_if = "Option::is_none", rename = "ref")]
     pub element_ref: Option<String>,

@@ -4594,7 +4594,12 @@ export interface StepResultV3 {
  */
 export interface TargetDescriptorV3 {
   ctx?: string;
-  evidence?: unknown;
+  /**
+   * 定位证据是可扩展对象，旧录制可以省略，未知字段按原样保留。
+   */
+  evidence?: {
+    [k: string]: unknown;
+  };
   name?: string;
   ref?: string;
   role?: string;

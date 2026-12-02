@@ -43,7 +43,7 @@ export interface RecordedSelectionV3 {
     discovery?: { mode: "scroll" | "search"; target: string; maxSteps: number };
   };
 }
-export interface TargetEvidenceV3 {
+export type TargetEvidenceV3 = {
   selection?: RecordedSelectionV3;
   observedAt?: number;
   after?: {
@@ -74,7 +74,7 @@ export interface TargetEvidenceV3 {
   text?: string;
   context?: string;
   checked?: boolean;
-}
+};
 /** 录制草稿中的目标描述：协议字段不变，evidence 使用上面的扩展内部形状。 */
 export type RecordedTargetDescriptorV3 = Omit<
   import("./generated/types").TargetDescriptorV3,

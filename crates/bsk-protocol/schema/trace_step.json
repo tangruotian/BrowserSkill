@@ -69,7 +69,14 @@
             "null"
           ]
         },
-        "evidence": true,
+        "evidence": {
+          "additionalProperties": true,
+          "description": "定位证据是可扩展对象，旧录制可以省略，未知字段按原样保留。",
+          "type": [
+            "object",
+            "null"
+          ]
+        },
         "name": {
           "type": [
             "string",
